@@ -26,7 +26,7 @@ from backend.services.hospital_clock import HOSPITAL_TIMEZONE, day_numbers_text,
 HOSPITAL_NAME = os.getenv("HOSPITAL_NAME", "City Care Hospital")
 ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "Mia")
 
-PATIENT_TOOLS = ("identify_patient", "register_patient", "find_patient_by_phone", "find_patient_by_name")
+PATIENT_TOOLS = ("identify_patient", "register_patient")
 SUPERVISOR_TOOLS = (*PATIENT_TOOLS, "list_available_slots", "list_available_doctors")
 APPOINTMENT_TOOLS = (
     *SUPERVISOR_TOOLS,
@@ -151,9 +151,6 @@ _IDENTIFY = """
     without that yes.
   * "name_mismatch": say the name doesn't match that number; ask them to check
     the number. Don't ask for the name more than twice.
-- Only a phone number: find_patient_by_phone(phone_number), but confirm the
-  name before sharing details. Forgot the number: find_patient_by_name(name);
-  if several match, ask for the phone or age. Never read out other patients.
 """
 
 _SLOTS = """
