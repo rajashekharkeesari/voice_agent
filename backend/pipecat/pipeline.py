@@ -105,7 +105,7 @@ VOICE = "Avinash"  # every timbre-v3.0 voice speaks all languages
 AUDIO_OUT_SAMPLE_RATE = 24000  # the bot's audio; the cached greeting uses the same rate
 COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
 # Seconds of silence before the voice detector says the caller stopped speaking.
-VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.25"))
+VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.35"))
 # Lowered from defaults (0.7 confidence / 0.6 min_volume / 0.2 start_secs) so softer
 # mobile and laptop mics are detected reliably and speech starts sooner.
 VAD_START_SECS = 0.1

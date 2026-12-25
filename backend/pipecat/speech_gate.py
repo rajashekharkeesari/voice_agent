@@ -188,6 +188,10 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
     class TrackedDeepgramSTTService(DeepgramSTTService):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
+            self._gate = SpeechGate(pre_roll_secs=PRE_ROLL_SECS, tail_secs=0.35)
+            self._caller_speaking = False
+            self._voice_events_seen = False
+            self._send_everything = False
             self.seconds_heard = 0.0
             self.seconds_sent = 0.0
             self.last_speech_end = None
@@ -197,11 +201,15 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
 
         async def process_frame(self, frame, direction):
             if isinstance(frame, VADUserStartedSpeakingFrame):
+                self._caller_speaking = True
+                self._voice_events_seen = True
                 now = time.perf_counter()
                 long_pause = self.last_speech_end is not None and now - self.last_speech_end > SAME_SENTENCE_PAUSE_SECS
                 if self.sentence_start is None or long_pause:
                     self.sentence_start = now - (getattr(frame, "start_secs", 0) or 0)
             elif isinstance(frame, VADUserStoppedSpeakingFrame):
+                self._caller_speaking = False
+                self._voice_events_seen = True
                 self.last_speech_end = time.perf_counter() - (getattr(frame, "stop_secs", 0) or 0)
             await super().process_frame(frame, direction)
 
@@ -214,8 +222,17 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
         async def process_audio_frame(self, frame, direction):
             seconds = audio_seconds(frame)
             self.seconds_heard += seconds
-            self.seconds_sent += seconds
-            await super().process_audio_frame(frame, direction)
+
+            if not self._voice_events_seen and self.seconds_heard > NO_VOICE_DETECTOR_SECONDS:
+                self._send_everything = True
+            if self._send_everything:
+                self.seconds_sent += seconds
+                await super().process_audio_frame(frame, direction)
+                return
+
+            for chunk in self._gate.feed(frame, seconds, has_voice=self._caller_speaking):
+                self.seconds_sent += audio_seconds(chunk)
+                await super().process_audio_frame(chunk, direction)
 
     return TrackedDeepgramSTTService(
         api_key=api_key,
