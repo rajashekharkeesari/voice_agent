@@ -254,10 +254,10 @@ async function connect() {
     startCostPanel(); // a new session starts at zero
 
     // Initialize local media (prompts for mic permission) then negotiate
-    // the WebRTC connection with the Pipecat bot.
+    // the Daily WebRTC connection with the Pipecat bot.
     await pcClient.startBotAndConnect({
       endpoint: START_ENDPOINT,
-      requestData: { transport: "webrtc", enableDefaultIceServers: true },
+      requestData: { transport: "daily", createDailyRoom: true },
     });
 
     connected = true;
