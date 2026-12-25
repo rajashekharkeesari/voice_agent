@@ -38,7 +38,7 @@ from pipecat.runner.run import app as runner_app  # pipecat's web server (port 7
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
-from pipecat.transports.daily.transport import DailyParams
+from pipecat.transports.livekit.transport import LiveKitParams
 from pipecat.workers.runner import WorkerRunner
 from pipecat_gnani import GnaniTTSService
 
@@ -288,7 +288,7 @@ async def bot(runner_args: RunnerArguments):
     transport_params = {
         # The voice detector runs once in the user aggregator (see run_bot); adding a
         # second SileroVADAnalyzer here wastes CPU and memory on small containers.
-        "daily": lambda: DailyParams(
+        "livekit": lambda: LiveKitParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
         ),

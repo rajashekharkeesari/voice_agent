@@ -1,5 +1,5 @@
 import { PipecatClient, RTVIEvent } from "@pipecat-ai/client-js";
-import { DailyTransport } from "@pipecat-ai/daily-transport";
+import { LiveKitTransport } from "@pipecat-ai/livekit-transport";
 
 import { apiUrl } from "./config.js";
 import { showSessionList } from "./sessions.js";
@@ -185,7 +185,7 @@ function setStatus(state, label) {
 // Pipecat client
 // ---------------------------------------------------------------------------
 const pcClient = new PipecatClient({
-  transport: new DailyTransport(),
+  transport: new LiveKitTransport(),
   enableMic: true, // record and stream the microphone
   enableCam: false,
   callbacks: {
@@ -254,10 +254,10 @@ async function connect() {
     startCostPanel(); // a new session starts at zero
 
     // Initialize local media (prompts for mic permission) then negotiate
-    // the Daily WebRTC connection with the Pipecat bot.
+    // the LiveKit WebRTC connection with the Pipecat bot.
     await pcClient.startBotAndConnect({
       endpoint: START_ENDPOINT,
-      requestData: { transport: "daily", createDailyRoom: true },
+      requestData: { transport: "livekit" },
     });
 
     connected = true;

@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@pipecat-ai/client-js": "~1.20.0",
-    "@pipecat-ai/daily-transport": "^1.9.0"
+    "@pipecat-ai/livekit-transport": "^1.2.1"
   },
   "devDependencies": {
     "vite": "^5.4.0"

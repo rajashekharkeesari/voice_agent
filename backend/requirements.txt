@@ -1,7 +1,7 @@
 # Voice Agent backend dependencies. Python 3.12 (Pipecat does not run on 3.14 yet).
 
 # --- Voice pipeline: speech to text + text to speech (Gnani), voice detection, browser audio ---
-pipecat-ai[silero,webrtc,daily,runner,langchain]==1.12.0
+pipecat-ai[silero,webrtc,livekit,runner,langchain]==1.12.0
 pipecat-gnani
 
 # --- AI agent: LangGraph + LangChain, Gemini (main model), OpenAI-compatible fallback ---

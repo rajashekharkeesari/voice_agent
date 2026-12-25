@@ -23,8 +23,8 @@ BOT_PID=$$
 ( while kill -0 "$MCP_PID" 2>/dev/null; do sleep 5; done; echo "Tools server exited" >&2; kill -TERM "$BOT_PID" ) &
 
 TRANSPORT_ARGS=""
-if [ -n "$DAILY_API_KEY" ]; then
-  TRANSPORT_ARGS="-t daily"
+if [ -n "$LIVEKIT_URL" ] && [ -n "$LIVEKIT_API_KEY" ] && [ -n "$LIVEKIT_API_SECRET" ]; then
+  TRANSPORT_ARGS="-t livekit"
 fi
 
 exec python -m backend.pipecat.pipeline $TRANSPORT_ARGS --host 0.0.0.0 --port "${PORT:-7860}"
