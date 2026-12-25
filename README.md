@@ -74,7 +74,9 @@ Vercel functions. `Dockerfile` + `start.sh` run both backend processes in one co
    `GNANI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `sql_connection` (step 1),
    `PIPECAT_ICE_SERVERS` (step 2), and `PIPECAT_ALLOWED_ORIGINS` (the Vercel address from
    step 4; set it after step 4 if you don't know it yet). `SESSIONS_API_KEY` is generated:
-   the Sessions page asks for it once. Plan: Starter (always on; the free plan sleeps).
+   the Sessions page asks for it once. Plan: Free (it sleeps after 15 minutes
+   without requests, so the first call waits about a minute; set `plan: starter` in
+   `render.yaml` for an always-on bot).
 4. **Vercel.** New Project → import this repo → Root Directory `frontend`. Add the environment
    variable `VITE_API_URL` = the Render address (e.g. `https://voice-agent-bot.onrender.com`). Deploy.
 5. Put the Vercel address into `PIPECAT_ALLOWED_ORIGINS` on Render, and open the Vercel site.

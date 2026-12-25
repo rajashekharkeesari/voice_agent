@@ -6,8 +6,9 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    # Voice calls need an always-on instance: the free plan sleeps and drops calls.
-    plan: starter
+    # Free: sleeps after 15 minutes without requests (the first call then waits about a minute),
+    # 512 MB memory, shared CPU. For always-on calls change this to "starter" (paid).
+    plan: free
     region: singapore  # closest Render region to India
     healthCheckPath: /status
     autoDeploy: true
