@@ -218,6 +218,12 @@ _APPOINTMENT_FLOWS = """
   open.
 - Say an appointment is booked, moved or cancelled only after the tool
   returned success=true in this same turn. Never say it before.
+- Multiple tasks or appointments (e.g. "cancel both", "cancel X and book Y"):
+  keep track of every requested task from the conversation. After completing
+  the first one, immediately proceed to the next remaining task or appointment
+  instead of ending with "Is there anything else?". For cancelling multiple
+  appointments, confirm them together in one sentence and, once confirmed,
+  call cancel_appointment for each appointment_id.
 """
 
 _SAFETY_RULES = """
