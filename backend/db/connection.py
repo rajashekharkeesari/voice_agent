@@ -1,6 +1,7 @@
 """Database engine, session factory and table creation."""
 
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -10,16 +11,36 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 dotenv.load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
+DEFAULT_DATABASE_URL = "sqlite:///./voice_agent.db"
+
+
 def _database_url(url: str) -> str:
-    """Hosts like Render and Neon give "postgres://..." or "postgresql://...". SQLAlchemy reads
-    those as psycopg2, which is not installed; the driver here is psycopg 3."""
-    for prefix in ("postgres://", "postgresql://"):
-        if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix):]
-    return url
+    """The URL SQLAlchemy needs, from what was typed or pasted into sql_connection.
+
+    - Hosts like Render and Neon give "postgres://..." or "postgresql://...". SQLAlchemy reads
+      those as psycopg2, which is not installed; the driver here is psycopg 3.
+    - Neon's Connect panel shows the URL inside a command: psql 'postgresql://...'. Pasting that
+      whole line, or the URL with quotes or spaces around it, gave "Could not parse SQLAlchemy
+      URL" and the bot never started. The URL is taken out of whatever was pasted.
+    - A blank value is the same as no value: the local SQLite file.
+    """
+    text = (url or "").strip()
+    if not text:
+        return DEFAULT_DATABASE_URL
+    found = re.search(r"postgres(?:ql)?://[^\s'\"]+", text)
+    if found:
+        text = found.group(0)
+        return "postgresql+psycopg://" + text.split("://", 1)[1]
+    text = text.strip("'\"")
+    if "://" not in text:
+        raise ValueError(
+            "sql_connection is not a database URL. It must look like "
+            "postgresql://user:password@host/dbname (or sqlite:///./file.db)."
+        )
+    return text
 
 
-DATABASE_URL = _database_url(os.getenv("sql_connection", "sqlite:///./voice_agent.db"))
+DATABASE_URL = _database_url(os.getenv("sql_connection", DEFAULT_DATABASE_URL))
 IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
 engine = create_engine(
