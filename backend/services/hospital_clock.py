@@ -70,6 +70,22 @@ def day_numbers_text(today: date | None = None) -> str:
     return f"{this_month}; 1-{today.day - 1} = {first_of_next:%B %Y}"
 
 
+def day_name(value) -> str:
+    """"Wednesday 30 December" for a date, a datetime or "2026-12-30" ("" if it is not a date).
+
+    Shown next to every date the model reads, so it copies the weekday instead of working it
+    out: a model (gpt-oss) once said "Friday the thirtieth" for Wednesday 30 December.
+    """
+    if isinstance(value, str):
+        try:
+            value = date.fromisoformat(value[:10])
+        except ValueError:
+            return ""
+    if not isinstance(value, date):
+        return ""
+    return f"{value:%A} {value.day} {value:%B}"
+
+
 def upcoming_days(count: int = 7) -> str:
     """'Sun 20 Dec, Mon 21 Dec, ...' so the model doesn't have to count weekdays."""
     today = hospital_today()

@@ -15,9 +15,9 @@ services:
       # --- Secrets (entered in the Render dashboard) ---
       - key: GNANI_API_KEY
         sync: false
-      - key: GEMINI_API_KEY
+      - key: GROQ_API_KEY  # primary model
         sync: false
-      - key: LLM_API_KEY
+      - key: GEMINI_API_KEY  # fallback model
         sync: false
       # Postgres URL (Render Postgres or Neon). Without it the data is in SQLite inside the
       # container and is lost on every deploy.
@@ -38,23 +38,22 @@ services:
       # --- Settings ---
       - key: MCP_SERVER_URL
         value: http://127.0.0.1:8000/mcp
+      # Groq primary, Gemini fallback
       - key: LLM_PROVIDER
-        value: gemini
+        value: groq
       - key: LLM_MODEL
-        value: gemini-3.5-flash-lite
+        value: openai/gpt-oss-120b
+      - key: GROQ_REASONING_EFFORT
+        value: low
       - key: LLM_TEMPERATURE
         value: "0.3"
-      - key: LLM_REASONING_EFFORT
-        value: none
+      - key: LLM_FALLBACK_PROVIDER
+        value: gemini
+      - key: LLM_FALLBACK_MODEL
+        value: gemini-3.5-flash-lite
       - key: GEMINI_THINKING_LEVEL
         value: minimal
       - key: GEMINI_THINKING_BUDGET
         value: "0"
-      - key: LLM_FALLBACK_PROVIDER
-        value: custom
-      - key: LLM_FALLBACK_MODEL
-        value: evon-v3.5
-      - key: LLM_BASE_URL
-        value: https://api.vachana.ai/v1
       - key: HOSPITAL_TIMEZONE
         value: Asia/Kolkata

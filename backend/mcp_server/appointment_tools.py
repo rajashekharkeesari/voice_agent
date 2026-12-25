@@ -2,7 +2,7 @@ from datetime import datetime
 
 from backend.db.connection import get_session
 from backend.services.appointment_service import AppointmentService
-from backend.services.hospital_clock import hospital_today, past_date_message
+from backend.services.hospital_clock import day_name, hospital_today, past_date_message
 
 DATE_FORMATS = ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d")
 
@@ -38,6 +38,7 @@ def _appointment_dict(appointment):
         "patient_id": appointment.patient_id,
         "doctor_id": appointment.doctor_id,
         "appointment_date": appointment.appointment_date.isoformat(),
+        "day": day_name(appointment.appointment_date),  # how to say the date (with its real weekday)
         "slot_id": appointment.slot_id,
         "status": appointment.status,
     }

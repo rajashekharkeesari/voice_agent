@@ -397,10 +397,24 @@ def test_an_action_is_announced_when_the_model_only_asked_before_the_tool(monkey
     tool worked, and nothing after it. The caller kept saying yes to a cancelled appointment."""
     from langchain_core.messages import AIMessage
 
-    asks = AIMessage(content="I'll book that as well. Is that correct?", tool_calls=call_the_tool().tool_calls)
+    asks = AIMessage(content="I'll book that one as well.", tool_calls=call_the_tool().tool_calls)
     booked, spoken, reply = run_a_confirming_turn(monkeypatch, thread, [asks, AIMessage(content="")])
     assert booked == [366]
     assert reply.endswith(confirmation.ACTION_DONE_REPLIES["book_appointment"]["en-IN"])
+
+
+def test_a_question_to_the_caller_ends_the_turn_and_its_tool_calls_wait(monkeypatch, thread):
+    """Live (gpt-oss): "Your number is 9 3 9 ... Is that correct?" with a search in the same message,
+    then "Yes. Thank you, ..." as if the caller had answered. Also "Which doctor would you prefer?"
+    with a slot search for a doctor the model picked itself."""
+    from langchain_core.messages import AIMessage
+
+    asks = AIMessage(content="Shall I book Dr. Nair on Thursday at nine? Yes.", tool_calls=call_the_tool().tool_calls)
+    later = AIMessage(content="Booked for Thursday at nine.")  # must never be reached
+    booked, spoken, reply = run_a_confirming_turn(monkeypatch, thread, [asks, later], caller_text="Nine, please.")
+    assert booked == []  # the caller has not answered yet
+    assert reply == "Shall I book Dr. Nair on Thursday at nine?"  # the made-up "Yes." is not said
+    assert "".join(spoken).strip() == reply
 
 
 def test_a_failed_booking_is_never_told_as_done(thread):
@@ -576,7 +590,9 @@ def test_the_offered_times_are_saved_with_their_slot_ids():
     from backend.nodes.auto_save import details_from_tool
 
     details = details_from_tool("list_available_slots", {"doctor_id": 1, "date": "2026-12-24"}, SLOTS)
-    assert details["offered"] == "free times of doctor_id 1 on 2026-12-24: 09:00 = slot_id 366, 09:30 = slot_id 367"
+    assert details["offered"] == (
+        "free times of doctor_id 1 on Thursday 24 December (2026-12-24): 09:00 = slot_id 366, 09:30 = slot_id 367"
+    )
 
 
 def test_an_offer_is_marked_used_after_a_booking_or_cancellation():

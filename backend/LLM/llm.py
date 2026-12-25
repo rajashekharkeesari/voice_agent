@@ -3,17 +3,20 @@
 Choose the models in backend/.env:
 
     # Primary model
-    LLM_PROVIDER = gemini                  # gemini | custom | openai
-    LLM_MODEL    = gemini-3.5-flash-lite
-    GEMINI_API_KEY = ...
+    LLM_PROVIDER = groq                    # groq | gemini | custom | openai
+    LLM_MODEL    = openai/gpt-oss-120b
+    GROQ_API_KEY = ...
+    GROQ_REASONING_EFFORT = low            # gpt-oss: low | medium | high (low = fastest)
 
     # Optional fallback, used when the primary model fails (quota, outage...)
-    LLM_FALLBACK_PROVIDER = custom
-    LLM_FALLBACK_MODEL    = evon-v3.5
+    LLM_FALLBACK_PROVIDER = gemini
+    LLM_FALLBACK_MODEL    = gemini-3.5-flash-lite
+    GEMINI_API_KEY = ...
 
-    # Requests per minute the primary model allows (default 15 for Gemini, the
-    # free tier limit; 0 = no limit). Above it, turns go to the fallback.
-    LLM_REQUESTS_PER_MINUTE = 15
+    # Requests per minute the primary model allows (default 15 when Gemini is
+    # primary, the free tier limit; otherwise 0 = no limit). Above it, turns go
+    # to the fallback. A 429 from the primary also sends turns to the fallback.
+    LLM_REQUESTS_PER_MINUTE = 0
 
     # Longest reply in tokens (replies are short; this stops a runaway answer).
     LLM_MAX_TOKENS = 300
@@ -29,8 +32,10 @@ Choose the models in backend/.env:
     GEMINI_CACHE_TTL_SECONDS = 900
 
 Providers:
+    groq    Groq (OpenAI-compatible API). Needs GROQ_API_KEY. The model must support
+            tool calling. Optional: GROQ_REASONING_EFFORT for reasoning models.
     gemini  Google Gemini. Needs GEMINI_API_KEY.
-    custom  Any OpenAI-compatible server (Gnani Evon, Groq, Ollama, vLLM...).
+    custom  Any other OpenAI-compatible server (Ollama, vLLM...).
             Needs LLM_BASE_URL and LLM_API_KEY.
             Optional: LLM_REASONING_EFFORT (e.g. "none" to turn off thinking).
     openai  OpenAI. Needs OPENAI_API_KEY.
@@ -69,7 +74,7 @@ def _max_tokens() -> int:
     return int(os.getenv("LLM_MAX_TOKENS", "300"))
 
 
-def _build_gemini(model: str, temperature: float):
+def _build_gemini(model: str, temperature: float, is_fallback: bool = False):
     from backend.LLM.gemini_model import GeminiWithFirstTokenLimit
 
     # Thinking makes replies slow, so keep it as low as possible for voice.
@@ -88,7 +93,8 @@ def _build_gemini(model: str, temperature: float):
         streaming=True,
         google_api_key=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY"),
         **thinking,
-        **_gemini_limits(),
+        # As the fallback, Gemini is the last model: it must not give up early.
+        **({} if is_fallback else _gemini_limits()),
     )
 
 
@@ -100,7 +106,7 @@ def _gemini_limits() -> dict:
     times with waits in between, which adds to that. With a fallback model
     configured, a request that has produced nothing within
     GEMINI_FIRST_TOKEN_SECONDS (default 5) is dropped and not retried: the
-    fallback answers it (Evon: median 0.5 s). See gemini_model.py.
+    fallback answers it. See gemini_model.py. Only when Gemini is the primary model.
     Without a fallback there is nobody to hand over to, so the defaults stay.
     """
     if not os.getenv("LLM_FALLBACK_PROVIDER", "").strip():
@@ -111,7 +117,7 @@ def _gemini_limits() -> dict:
     return {"first_token_timeout": wait, "max_retries": int(os.getenv("GEMINI_MAX_RETRIES", "1"))}
 
 
-def _build_custom(model: str, temperature: float):
+def _build_custom(model: str, temperature: float, is_fallback: bool = False):
     from langchain_openai import ChatOpenAI
 
     reasoning_effort = os.getenv("LLM_REASONING_EFFORT")
@@ -127,7 +133,33 @@ def _build_custom(model: str, temperature: float):
     )
 
 
-def _build_openai(model: str, temperature: float):
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
+
+def _build_groq(model: str, temperature: float, is_fallback: bool = False):
+    from langchain_openai import ChatOpenAI
+
+    # Only reasoning models (e.g. openai/gpt-oss-*, qwen3) accept reasoning_effort; others refuse it.
+    reasoning_effort = os.getenv("GROQ_REASONING_EFFORT", "").strip()
+    has_fallback = bool(os.getenv("LLM_FALLBACK_PROVIDER", "").strip()) and not is_fallback
+    return ChatOpenAI(
+        model=model,
+        temperature=temperature,
+        # Reasoning models count their thinking in max_tokens: with 300, gpt-oss once thought
+        # through all of it and wrote no reply. The prompt keeps the spoken reply short.
+        max_tokens=int(os.getenv("GROQ_MAX_TOKENS", "1024")),
+        streaming=True,
+        stream_usage=True,  # token counts for the cost panel
+        base_url=GROQ_BASE_URL,
+        api_key=os.getenv("GROQ_API_KEY"),
+        # No retries when there is a fallback: on a 429 the client waited 12-25 s for Groq;
+        # now the fallback answers at once.
+        max_retries=0 if has_fallback else 2,
+        extra_body={"reasoning_effort": reasoning_effort} if reasoning_effort else None,
+    )
+
+
+def _build_openai(model: str, temperature: float, is_fallback: bool = False):
     from langchain_openai import ChatOpenAI
 
     return ChatOpenAI(
@@ -141,13 +173,14 @@ def _build_openai(model: str, temperature: float):
 
 
 PROVIDERS = {
+    "groq": _build_groq,
     "gemini": _build_gemini,
     "custom": _build_custom,
     "openai": _build_openai,
 }
 
 
-def _build_llm(provider: str, model: str | None):
+def _build_llm(provider: str, model: str | None, is_fallback: bool = False):
     provider = provider.strip().lower()
     if provider not in PROVIDERS:
         raise ValueError(
@@ -155,7 +188,7 @@ def _build_llm(provider: str, model: str | None):
         )
     model = model or os.getenv("LLM_MODEL", "gpt-4o-mini")
     temperature = float(os.getenv("LLM_TEMPERATURE", "0.3"))
-    return PROVIDERS[provider](model, temperature)
+    return PROVIDERS[provider](model, temperature, is_fallback)
 
 
 def get_llm():
@@ -174,7 +207,7 @@ def get_fallback_llm():
     if not provider:
         return None
     if _fallback_llm is None:
-        _fallback_llm = _build_llm(provider, os.getenv("LLM_FALLBACK_MODEL"))
+        _fallback_llm = _build_llm(provider, os.getenv("LLM_FALLBACK_MODEL"), is_fallback=True)
     return _fallback_llm
 
 

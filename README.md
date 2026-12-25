@@ -15,8 +15,9 @@ Browser (:5173)  <-- WebRTC audio -->  Voice bot (:7860)  --- tools --->  MCP se
 - Python 3.12 (the `voice_agent/` virtual environment already uses it) and Node.js 18+.
 - Keys in `backend/.env`:
   - `GNANI_API_KEY` for speech to text and text to speech.
-  - `GEMINI_API_KEY` for the main AI model.
-  - Optional fallback model: `LLM_FALLBACK_PROVIDER`, `LLM_FALLBACK_MODEL`, `LLM_BASE_URL`, `LLM_API_KEY`.
+  - `GROQ_API_KEY` for the main AI model (`LLM_PROVIDER=groq`, `LLM_MODEL`).
+  - `GEMINI_API_KEY` for the fallback model (`LLM_FALLBACK_PROVIDER=gemini`).
+  - See `backend/.env.example`.
 
 ## First-time setup
 Run from the project root (`voice_agent/`):
@@ -70,7 +71,7 @@ Vercel functions. `Dockerfile` + `start.sh` run both backend processes in one co
    also works). Write them as a JSON list, for example
    `[{"urls":"turn:global.relay.metered.ca:443?transport=tcp","username":"…","credential":"…"}]`.
 3. **Render.** New → Blueprint → pick this repo (`render.yaml`). Enter the keys it asks for:
-   `GNANI_API_KEY`, `GEMINI_API_KEY`, `LLM_API_KEY`, `sql_connection` (step 1),
+   `GNANI_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `sql_connection` (step 1),
    `PIPECAT_ICE_SERVERS` (step 2), and `PIPECAT_ALLOWED_ORIGINS` (the Vercel address from
    step 4; set it after step 4 if you don't know it yet). `SESSIONS_API_KEY` is generated:
    the Sessions page asks for it once. Plan: Starter (always on; the free plan sleeps).

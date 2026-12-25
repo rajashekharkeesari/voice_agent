@@ -44,7 +44,7 @@ tenth of the price ($0.03 instead of $0.30 per 1M tokens). Storage costs $1.00 p
 tokens per hour, so a cache lives 15 minutes (`GEMINI_CACHE_TTL_SECONDS`) and is extended
 while calls use it. A cache is made in the background (first during `warm_up`), so no
 answer waits for it, and a new one is made when the prompt or the directory changes.
-The Evon fallback doesn't use it; it still gets the full prompt.
+It is only used when Gemini is the primary model; as the fallback, Gemini gets the full prompt.
 - **Free tier:** Gemini has no context caching there and answers 404. The bot logs it
   once, sends full prompts, and tries again after 30 minutes. Implicit caching also needs
   a prompt of about 4,096 tokens, more than ours (about 2,200), so on the free tier no
@@ -131,16 +131,15 @@ Data flows one way: tools -> services -> repositories -> models.
 ```
 GNANI_API_KEY = ...                   # speech to text + text to speech
 
-LLM_PROVIDER = gemini                 # gemini | custom | openai
-LLM_MODEL = gemini-3.5-flash-lite
-GEMINI_API_KEY = ...
+LLM_PROVIDER = groq                   # groq | gemini | custom | openai
+LLM_MODEL = openai/gpt-oss-120b       # must support tool calling
+GROQ_API_KEY = ...
+GROQ_REASONING_EFFORT = low           # gpt-oss / qwen3 only: low is fastest
 
-# Optional fallback, used when the main model fails (for example a quota error)
-LLM_FALLBACK_PROVIDER = custom        # any OpenAI-compatible server
-LLM_FALLBACK_MODEL = evon-v3.5
-LLM_BASE_URL = https://api.vachana.ai/v1
-LLM_API_KEY = ...
-LLM_REASONING_EFFORT = none           # optional, turns off thinking
+# Optional fallback, used when the main model fails (a 429, an outage)
+LLM_FALLBACK_PROVIDER = gemini
+LLM_FALLBACK_MODEL = gemini-3.5-flash-lite
+GEMINI_API_KEY = ...
 
 MCP_SERVER_URL = http://127.0.0.1:8000/mcp
 sql_connection = sqlite:///./voice_agent.db
@@ -208,19 +207,25 @@ The Gemini free tier allows 15 requests per minute, and a booking turn can need 
   `LLM_REQUESTS_PER_MINUTE` (default 15), or after Gemini returns 429, turns go straight
   to the fallback until Gemini is available again. Set it to 0 with a paid key.
 
-## Slow Gemini answers
+## Primary model and fallback
+Groq is the primary model and Gemini the fallback. If a Groq request fails (an error, or a
+429 rate limit), only that request is answered by Gemini; after a 429 every turn goes to
+Gemini for the wait time Groq asked for. Groq is tried once (no retries) so the fallback
+answers at once. As the fallback, Gemini has no first-token limit: nothing is behind it.
+
+## Slow Gemini answers (when Gemini is the primary model)
 Gemini's time to the first token varies: usually 1-2 s, sometimes 4-10 s (measured on the
 same prompt with tools). With a fallback model configured, `GeminiWithFirstTokenLimit`
 (`LLM/gemini_model.py`) drops a request that has produced no text or tool call after
-`GEMINI_FIRST_TOKEN_SECONDS` (default 5) and the fallback answers that request (Evon:
-about 0.5 s). In a 10-call test the slowest start fell from 7.6 s to about 3.5 s.
+`GEMINI_FIRST_TOKEN_SECONDS` (default 5) and the fallback answers that request.
+In a 10-call test the slowest start fell from 7.6 s to about 3.5 s.
 - The limit is applied on our side. The Gemini API refuses a request deadline under 10 s
   (400 "Manually set deadline is too short"), and the fallback then answered everything.
 - Gemini's built-in retries (default 6, with waits) are off: `GEMINI_MAX_RETRIES=1`.
 - Once the answer has started it is never cut off.
 - `GEMINI_FIRST_TOKEN_SECONDS=0` turns the limit off. Without a fallback model it is off.
-- Evon streams its token counts only when asked (`stream_usage=True`), so its answers show
-  up in the cost panel.
+- OpenAI-compatible models (Groq) stream their token counts only when asked
+  (`stream_usage=True`), so their answers show up in the cost panel.
 - A paid Gemini key is the real fix for slow starts.
 
 ## Cached greeting
@@ -430,11 +435,14 @@ odes/auto_save.py), and the tool result the model reads gets the same spelling (
 odes/agent_runner.py), so a name stored as "केसरी राजा शेखर" is always said "Kesari Raja Shekhar". The database keeps the name as it was saved.
 
 ## Mixed-language sentences
-Speech-to-text tags every sentence with a language, and on mixed speech the tag is often wrong ("I want to meet కావ్య రెడ్డి." came back as Telugu). eply_language (pipecat/language_tracker.py) therefore switches the reply language only when more than half of the caller's words are written in the new language's script (mostly_written_in; spoken numbers are not counted). Otherwise the bot keeps the language it is speaking.
+Speech-to-text tags every sentence with a language, and on mixed speech the tag is often wrong ("I want to meet కావ్య రెడ్డి." came back as Telugu). 
+eply_language (pipecat/language_tracker.py) therefore switches the reply language only when more than half of the caller's words are written in the new language's script (mostly_written_in; spoken numbers are not counted). Otherwise the bot keeps the language it is speaking.
 
 ## New callers: no record, then register
-- When no patient has the number, identify_patient and ind_patient_by_phone return eason: no_phone_match with NO_RECORD_MESSAGE: the bot says no record was found and asks if the caller wants to register.
-- egister_patient is refused (
+- When no patient has the number, identify_patient and ind_patient_by_phone return 
+eason: no_phone_match with NO_RECORD_MESSAGE: the bot says no record was found and asks if the caller wants to register.
+- 
+egister_patient is refused (
 odes/confirmation.py) unless the caller said yes to a question about registering, answered the age question, and is not already in the record. A model once registered a caller with a made-up age (30) and then registered them a second time.
 - A phone number is only searched if the caller said it (PHONE_NOT_SAID).
 - I've registered you / Thank you for registering is held back when nobody was registered (CLAIM_REGISTERED).

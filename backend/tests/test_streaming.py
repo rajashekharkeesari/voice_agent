@@ -85,9 +85,35 @@ def test_streamed_answers_of_the_openai_style_models_report_their_tokens(monkeyp
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     from backend.LLM import llm
 
-    for build in (llm._build_custom, llm._build_openai):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    for build in (llm._build_custom, llm._build_openai, llm._build_groq):
         model = build("some-model", 0.3)
         assert model.streaming is True and model.stream_usage is True
+
+
+def test_groq_is_called_at_its_api_and_tried_once_when_there_is_a_fallback(monkeypatch):
+    from backend.LLM import llm
+
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "gemini")
+    monkeypatch.setenv("GROQ_REASONING_EFFORT", "low")
+    model = llm._build_groq("openai/gpt-oss-120b", 0.3)
+    assert str(model.openai_api_base) == "https://api.groq.com/openai/v1"
+    assert model.max_retries == 0  # a 429 goes to Gemini at once
+    assert model.max_tokens == 1024  # room for the reasoning and the reply
+    assert model.extra_body == {"reasoning_effort": "low"}
+    monkeypatch.delenv("GROQ_REASONING_EFFORT")
+    assert llm._build_groq("some-model", 0.3).extra_body is None  # non-reasoning models refuse it
+
+
+def test_gemini_as_the_fallback_never_gives_up_early(monkeypatch):
+    """It is the last model: a 5 s cut-off would leave the turn without an answer."""
+    from backend.LLM import llm
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "gemini")
+    assert llm._build_gemini("gemini-3.5-flash-lite", 0.3, is_fallback=True).first_token_timeout is None
+    assert llm._build_gemini("gemini-3.5-flash-lite", 0.3).first_token_timeout == 5.0
 
 
 def test_gemini_waits_only_a_short_time_when_there_is_a_fallback(monkeypatch):

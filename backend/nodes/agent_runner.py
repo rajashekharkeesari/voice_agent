@@ -7,7 +7,8 @@ import time
 from datetime import date
 from typing import Callable
 
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
 from langgraph.prebuilt import create_react_agent
 from loguru import logger
@@ -29,6 +30,7 @@ from backend.nodes.confirmation import (
     NOT_DONE_NOTE,
     Confirmations,
     action_reply,
+    asked_a_question,
     looks_like_done_claim,
     last_bot_text,
     not_done_reply,
@@ -140,6 +142,9 @@ class SentenceStreamer:
         self._buffer = ""
         self.sentences = []
         self.held = False  # a sentence was not said because hold() refused it
+        # A question to the caller ends the reply: nothing after it is said. A model once asked
+        # "Is that correct?", answered "Yes." itself, and went on as if the caller had agreed.
+        self.asked = False
 
     def add(self, text: str):
         self._buffer += text or ""
@@ -158,6 +163,8 @@ class SentenceStreamer:
 
     def _pass_on(self, text: str):
         sentence = clean_reply(text, self._tool_names)
+        if self.asked:
+            return  # the caller has been asked something: wait for their answer
         if sentence and self._hold is not None and (self.held or self._hold(sentence)):
             # After one held sentence the rest of this reply is not trusted either
             # ("Thank you! Anything else?" after a false "booked").
@@ -167,6 +174,8 @@ class SentenceStreamer:
             self.sentences.append(sentence)
             # Pipecat joins the pieces as they are, so keep a space between sentences.
             self._send(sentence + " ")
+            if asked_a_question(sentence):
+                self.asked = True
 
 
 def history_messages(state) -> list:
@@ -221,6 +230,33 @@ def _tool_succeeded(result) -> bool:
     return as_dict(result).get("success") is not False
 
 
+# Returned instead of running a tool when the same model message asked the caller something.
+WAIT_FOR_ANSWER = (
+    "You asked the caller a question, so no tool was run. Stop here and wait for their answer: "
+    "do not answer it yourself and do not call tools before they reply."
+)
+
+
+class QuestionWatch(BaseCallbackHandler):
+    """Notes when a finished model message asks the caller something.
+
+    It runs when the model's message is complete and before its tool calls run, so the tool
+    wrapper can refuse them: a model (gpt-oss) asked "Which doctor would you prefer?" and in
+    the same message looked up a doctor it picked itself; another asked "Is that correct?" and
+    searched the number before the caller answered.
+    """
+
+    def __init__(self):
+        self.asked = False
+
+    def on_llm_end(self, response, **kwargs):
+        for generations in response.generations:
+            for generation in generations:
+                message = getattr(generation, "message", None)
+                if message is not None and asked_a_question(message_text(message.content)):
+                    self.asked = True
+
+
 # Added to a repeated lookup when the caller has just confirmed.
 LOOKUP_AFTER_YES = (
     "You already have this. The caller has said yes: call book_appointment, reschedule_appointment or "
@@ -245,7 +281,7 @@ def _with_record_facts(result, saved: dict):
     return data
 
 
-def _with_auto_save(tool, thread_id: str, language: str, confirmations=None):
+def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, question_watch=None):
     """A copy of the tool that:
     - does nothing until the caller has confirmed, for the tools that need it
       (a phone number read back, a booking, a change, a cancellation), and tells
@@ -259,6 +295,10 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None):
     async def run(**arguments):
         if "thread_id" in arguments:
             arguments["thread_id"] = thread_id  # always this call's state, whatever the model wrote
+        if question_watch is not None and question_watch.asked:
+            # The model asked the caller something in this turn: their answer comes first.
+            record_tool(tool.name, 0, ok=False, arguments=arguments)
+            return {"success": False, "wait_for_caller": True, "message": WAIT_FOR_ANSWER}
         # Before the filler line: the bot must not say "Booking it now." and then not book.
         if confirmations is not None:
             ask_first = confirmations.check(tool.name, arguments)
@@ -373,11 +413,13 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
         caller_texts=said_so_far,
         history=state.messages_list,
     )
-    agent_tools = [_with_auto_save(tool, thread_id, state.language, confirmations) for tool in tools]
+    question_watch = QuestionWatch()
+    agent_tools = [_with_auto_save(tool, thread_id, state.language, confirmations, question_watch) for tool in tools]
     agent = create_react_agent(model=model, tools=agent_tools)
+    callbacks = [*llm_callbacks(), question_watch]
     if sink is None:
         # The callbacks count this call's tokens for the cost shown in the UI.
-        result = await agent.ainvoke({"messages": messages}, config={"callbacks": llm_callbacks()})
+        result = await agent.ainvoke({"messages": messages}, config={"callbacks": callbacks})
         # The result holds our own messages first, then the new ones the agent added.
         reply = clean_reply(last_reply(result["messages"][len(messages):]), [tool.name for tool in tools])
         return not_done_reply(state.language) if confirmations.holds_claim(reply) else reply
@@ -389,14 +431,18 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
         "Your appointment is booked." is not said if no booking tool ran."""
         sentences = SentenceStreamer(sink, [tool.name for tool in tools], hold=confirmations.holds_claim)
         given = messages + [HumanMessage(content=extra_note)] if extra_note else messages
+        question_watch.asked = False
         async for msg, _ in agent.astream(
             {"messages": given},
-            config={"callbacks": llm_callbacks()},
+            config={"callbacks": callbacks},
             stream_mode="messages",
         ):
-            # Only the model's text. Tool calls and tool results are not spoken.
-            if isinstance(msg, AIMessageChunk) and not msg.tool_call_chunks and not msg.tool_calls:
+            # Only the model's text (also when the same chunk carries a tool call). Tool calls and
+            # tool results are not spoken.
+            if isinstance(msg, AIMessageChunk):
                 sentences.add(chunk_text(msg.content))
+            elif isinstance(msg, ToolMessage) and question_watch.asked:
+                break  # the caller was asked something: the turn ends here (no extra model request)
         sentences.finish()
         return sentences
 

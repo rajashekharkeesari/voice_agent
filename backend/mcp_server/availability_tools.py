@@ -2,7 +2,7 @@
 
 from backend.db.connection import get_session
 from backend.services.doctor_availability_service import DoctorAvailabilityService
-from backend.services.hospital_clock import hospital_now, hospital_today, past_date_message
+from backend.services.hospital_clock import day_name, hospital_now, hospital_today, past_date_message
 from backend.services.hospital_availability_service import (
     HospitalAvailabilityService,
 )
@@ -63,15 +63,18 @@ def register_availability_tools(mcp):
         with get_session() as db:
             service = DoctorAvailabilityService(db)
             slots = _free_slots(service, doctor_id, day)
-            result = {"success": True, "slots": _slot_list(slots)}
+            # "day" is how to say the date: the model copies the weekday instead of working it out.
+            result = {"success": True, "date": day.isoformat(), "day": day_name(day), "slots": _slot_list(slots)}
             if not slots:
                 # So the model offers a day that really has free times, not a guess.
                 next_date = service.next_free_date(doctor_id, day)
                 result["next_free_date"] = next_date.isoformat() if next_date else None
                 if next_date:
+                    result["next_free_day"] = day_name(next_date)
                     result["next_free_slots"] = _slot_list(_free_slots(service, doctor_id, next_date))
                     result["message"] = (
-                        f"No free times on {date}. The next day with free times is {next_date.isoformat()}; "
+                        f"No free times on {day_name(day)}. The next day with free times is "
+                        f"{day_name(next_date)} ({next_date.isoformat()}); "
                         "offer it and its times. Do not look for other days."
                     )
                 else:
@@ -100,6 +103,7 @@ def register_availability_tools(mcp):
             result = {
                 "success": True,
                 "date": date,
+                "day": day_name(day),
                 "doctors": [
                     {
                         "doctor_id": doctor.id,
@@ -113,6 +117,8 @@ def register_availability_tools(mcp):
             if not found:
                 next_day = _next_day_with_doctors(service, day, department)
                 result["next_free_date"] = next_day.isoformat() if next_day else None
+                if next_day:
+                    result["next_free_day"] = day_name(next_day)
             return result
 
     @mcp.tool()

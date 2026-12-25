@@ -67,11 +67,33 @@ GEMINI_429 = (
 )
 
 
+def test_every_date_shown_to_the_model_has_its_real_weekday():
+    """gpt-oss once said "Friday the thirtieth" for Wednesday 30 December 2026."""
+    from datetime import date, datetime
+
+    from backend.services.hospital_clock import day_name
+
+    assert day_name("2026-12-30") == "Wednesday 30 December"
+    assert day_name(date(2026, 12, 30)) == day_name(datetime(2026, 12, 30, 10)) == "Wednesday 30 December"
+    assert day_name("2026-12-30T10:00:00") == "Wednesday 30 December"
+    assert day_name("not a date") == day_name(None) == ""
+
+
 def test_rate_limit_error_is_recognised():
     assert is_rate_limit_error(GEMINI_429)
     assert wait_seconds(GEMINI_429) == pytest.approx(30.46, abs=0.01)
     assert not is_rate_limit_error("Connection refused")
     assert wait_seconds("429 with no wait time") == 60.0
+
+
+def test_a_groq_rate_limit_and_its_wait_time_are_recognised():
+    groq_429 = (
+        "Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` "
+        "on tokens per minute (TPM): Limit 8000, Used 7900. Please try again in 7.66s.', 'type': 'tokens'}}"
+    )
+    assert is_rate_limit_error(groq_429)
+    assert wait_seconds(groq_429) == pytest.approx(7.66)
+    assert wait_seconds("Please try again in 1m2.5s.") == pytest.approx(62.5)
 
 
 def test_guard_blocks_after_the_requests_per_minute():
@@ -179,7 +201,7 @@ def test_doctor_is_saved_only_when_the_match_is_certain():
 def test_slot_search_saves_doctor_and_date():
     details = details_from_tool("list_available_slots", {"doctor_id": 3, "date": "2026-12-21"}, {"success": True})
     assert details["doctor_id"] == 3 and details["preferred_date"] == "2026-12-21"
-    assert details["offered"] == "no free times for doctor_id 3 on 2026-12-21"  # an empty search is remembered too
+    assert details["offered"] == "no free times for doctor_id 3 on Monday 21 December (2026-12-21)"  # an empty search is remembered too
 
 
 def test_successful_booking_finishes_the_flow():
@@ -234,7 +256,7 @@ def test_a_full_day_remembers_the_next_day_that_was_offered():
     }
     details = details_from_tool("list_available_slots", {"doctor_id": 1, "date": "2026-12-26"}, result)
     assert details["preferred_date"] == "2026-12-29"
-    assert details["offered"] == "free times of doctor_id 1 on 2026-12-29: 09:00 = slot_id 7"
+    assert details["offered"] == "free times of doctor_id 1 on Tuesday 29 December (2026-12-29): 09:00 = slot_id 7"
 
 
 def test_the_patient_name_is_recorded_in_one_english_spelling():

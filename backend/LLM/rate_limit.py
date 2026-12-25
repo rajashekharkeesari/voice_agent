@@ -1,4 +1,4 @@
-"""Keeps the primary model (Gemini) under its rate limit.
+"""Keeps the primary model (Groq or Gemini) under its rate limit.
 
 The Gemini free tier allows a fixed number of requests per minute (15 for
 gemini-3.5-flash-lite). Going over it returns a 429 error and Gemini asks us to
@@ -28,9 +28,12 @@ def is_rate_limit_error(error) -> bool:
 
 
 def wait_seconds(error) -> float:
-    """How long Gemini asked us to wait, from text like "Please retry in 30.4s"."""
-    match = re.search(r"retry in ([\d.]+)\s*s", str(error))
-    return float(match.group(1)) if match else DEFAULT_WAIT_SECONDS
+    """How long the model asked us to wait: Gemini "Please retry in 30.4s",
+    Groq "Please try again in 7.66s" or "try again in 1m2.5s"."""
+    match = re.search(r"(?:retry|try again) in (?:(\d+)m)?([\d.]+)\s*s", str(error))
+    if not match:
+        return DEFAULT_WAIT_SECONDS
+    return int(match.group(1) or 0) * 60 + float(match.group(2))
 
 
 class RateLimitGuard(BaseCallbackHandler):

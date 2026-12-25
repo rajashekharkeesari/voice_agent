@@ -14,6 +14,7 @@ from backend.agents.directory import doctor_name
 from backend.nodes.call_details import persist, record
 from backend.nodes.confirmation import ACTION_TOOLS
 from backend.nodes.patient_context import context_after
+from backend.services.hospital_clock import day_name
 from backend.services.transliterate import name_in_english_letters
 
 
@@ -48,12 +49,13 @@ def _booking_status(what: str, appointment: dict) -> str:
     """"booked: Dr. Priya Nair on 2026-12-24 09:00 (appointment_id 17)" """
     doctor = doctor_name(appointment.get("doctor_id")) or f"doctor_id {appointment.get('doctor_id')}"
     when = appointment["appointment_date"][:16].replace("T", " ")
-    return f"{what}: {doctor} on {when} (appointment_id {appointment['id']})"
+    return f"{what}: {doctor} on {day_name(when)}, {when} (appointment_id {appointment['id']})"
 
 
 def _offered_slots(arguments: dict, slots: list, date=None) -> str:
-    """"free times of doctor_id 1 on 2026-12-24: 09:00 = slot_id 366, 09:30 = slot_id 367" """
-    where = f"doctor_id {arguments.get('doctor_id')} on {date or arguments.get('date')}"
+    """"free times of doctor_id 1 on Thursday 24 December (2026-12-24): 09:00 = slot_id 366, ..." """
+    day = date or arguments.get("date")
+    where = f"doctor_id {arguments.get('doctor_id')} on {day_name(day)} ({day})"
     if not slots:
         return f"no free times for {where}"
     times = ", ".join(f"{slot['start_time'][:5]} = slot_id {slot['slot_id']}" for slot in slots[:MAX_OFFERED])

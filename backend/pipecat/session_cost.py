@@ -1,7 +1,7 @@
 """What one call (session) costs and what happened in it: Start to Stop.
 
 Counted per session, and per response (turn):
-  - LLM tokens, input and output, per model (Gemini and the Evon fallback)
+  - LLM tokens, input and output, per model (Groq and the Gemini fallback)
   - text-to-speech characters (what Gnani is paid for)
   - speech-to-text audio seconds (what is sent to Gnani, and all audio heard)
   - time: session length, and per response the latency and the tool times
@@ -34,7 +34,10 @@ USD_TO_INR = 88.0  # change this to today's rate
 # US dollars per 1 million tokens: (input, output).
 LLM_PRICES_USD = {
     "gemini-3.5-flash-lite": (0.30, 2.50),  # Google list price, paid tier
-    "evon-v3.5": (0.151, 0.591),  # Gnani publishes no price; third-party listing
+    # Groq list prices (console.groq.com/docs/models); add the model you use if it is not here.
+    "openai/gpt-oss-120b": (0.33, 0.71),
+    "openai/gpt-oss-20b": (0.17, 0.36),
+    "qwen/qwen3.8-27b": (0.80, 4.00),
 }
 DEFAULT_LLM_PRICE_USD = (0.30, 2.50)  # for a model not in the table
 # Input tokens the model reads from its cache (a prompt start it saw recently)

@@ -143,7 +143,7 @@ def test_the_booking_result_is_recorded_in_words(call_db, monkeypatch):
     assert learned["doctor_name"] == "Dr. Priya Nair" and learned["stage"] == "done"
     with collecting() as only_booked:
         save_tool_result("t-book", "book_appointment", {}, booked)
-    assert only_booked["booking_status"] == "booked: Dr. Priya Nair on 2026-12-24 09:00 (appointment_id 17)"
+    assert only_booked["booking_status"] == "booked: Dr. Priya Nair on Thursday 24 December, 2026-12-24 09:00 (appointment_id 17)"
     assert only_booked["preferred_date"] == "2026-12-24" and only_booked["appointment_id"] == 17
 
 

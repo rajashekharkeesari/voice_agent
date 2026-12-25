@@ -18,7 +18,7 @@ from backend.agents.directory import doctor_name
 from backend.db.connection import get_session
 from backend.nodes.confirmation import ACTION_TOOLS
 from backend.services.appointment_service import AppointmentService
-from backend.services.hospital_clock import hospital_today
+from backend.services.hospital_clock import day_name, hospital_today
 
 MAX_LISTED = 8  # a voice call reads out three at most; this only bounds the prompt
 NONE_UPCOMING = "none"
@@ -31,7 +31,10 @@ def upcoming_text(appointments: list) -> str:
     lines = []
     for appointment in appointments[:MAX_LISTED]:
         doctor = doctor_name(appointment.doctor_id) or f"doctor_id {appointment.doctor_id}"
-        lines.append(f"appointment_id {appointment.id} = {doctor} on {appointment.appointment_date:%Y-%m-%d %H:%M}")
+        lines.append(
+            f"appointment_id {appointment.id} = {doctor} on {day_name(appointment.appointment_date)}, "
+            f"{appointment.appointment_date:%Y-%m-%d %H:%M}"
+        )
     return "; ".join(lines)
 
 

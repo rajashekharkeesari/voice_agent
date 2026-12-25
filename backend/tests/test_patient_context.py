@@ -54,7 +54,9 @@ def test_only_appointments_that_can_still_be_changed_are_loaded(db):
     add_appointment(db, days=-2)  # in the past
     add_appointment(db, patient_id=6, days=2)  # another patient's: never shown
     details = load_upcoming(5)
-    assert details["upcoming_appointments"] == f"appointment_id {keep_id} = Dr. Priya Nair on {when:%Y-%m-%d} 10:00"
+    assert details["upcoming_appointments"] == (
+        f"appointment_id {keep_id} = Dr. Priya Nair on {when:%A} {when.day} {when:%B}, {when:%Y-%m-%d} 10:00"
+    )
     assert details["appointment_id"] == keep_id  # the only one: "cancel it" means this one
 
 
