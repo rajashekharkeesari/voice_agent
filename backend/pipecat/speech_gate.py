@@ -183,7 +183,6 @@ class GatedGnaniSTTService(GnaniSTTService):
 
 def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "multi", endpointing_ms: int = 250):
     """Deepgram streaming STT with the same latency/usage attributes as GatedGnaniSTTService."""
-    from deepgram import LiveOptions
     from pipecat.services.deepgram.stt import DeepgramSTTService
 
     class TrackedDeepgramSTTService(DeepgramSTTService):
@@ -220,7 +219,7 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
 
     return TrackedDeepgramSTTService(
         api_key=api_key,
-        live_options=LiveOptions(
+        settings=DeepgramSTTService.Settings(
             model=model,
             language=language,
             smart_format=True,
