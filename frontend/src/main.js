@@ -1,5 +1,5 @@
 import { PipecatClient, RTVIEvent } from "@pipecat-ai/client-js";
-import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
+import { DailyTransport } from "@pipecat-ai/daily-transport";
 
 import { apiUrl } from "./config.js";
 import { showSessionList } from "./sessions.js";
@@ -185,7 +185,7 @@ function setStatus(state, label) {
 // Pipecat client
 // ---------------------------------------------------------------------------
 const pcClient = new PipecatClient({
-  transport: new SmallWebRTCTransport(),
+  transport: new DailyTransport(),
   enableMic: true, // record and stream the microphone
   enableCam: false,
   callbacks: {

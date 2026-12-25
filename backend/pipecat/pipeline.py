@@ -38,6 +38,7 @@ from pipecat.runner.run import app as runner_app  # pipecat's web server (port 7
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
+from pipecat.transports.daily.transport import DailyParams
 from pipecat.workers.runner import WorkerRunner
 from pipecat_gnani import GnaniTTSService
 
@@ -273,6 +274,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 async def bot(runner_args: RunnerArguments):
     """Entry point called by the Pipecat runner for every browser connection."""
     transport_params = {
+        "daily": lambda: DailyParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=0.5)),
+        ),
         # "webrtc" is the browser connection (SmallWebRTC).
         # The voice detector is in the user aggregator (see run_bot); TransportParams
         # has no vad_analyzer setting in this pipecat version.

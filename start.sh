@@ -22,4 +22,9 @@ done
 BOT_PID=$$
 ( while kill -0 "$MCP_PID" 2>/dev/null; do sleep 5; done; echo "Tools server exited" >&2; kill -TERM "$BOT_PID" ) &
 
-exec python -m backend.pipecat.pipeline --host 0.0.0.0 --port "${PORT:-7860}"
+TRANSPORT_ARGS=""
+if [ -n "$DAILY_API_KEY" ]; then
+  TRANSPORT_ARGS="-t daily"
+fi
+
+exec python -m backend.pipecat.pipeline $TRANSPORT_ARGS --host 0.0.0.0 --port "${PORT:-7860}"

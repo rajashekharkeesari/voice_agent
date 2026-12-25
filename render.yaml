@@ -20,6 +20,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY  # fallback model
         sync: false
+      - key: DAILY_API_KEY  # DailyTransport for low-latency WebRTC + telephony
+        sync: false
       # Postgres URL (Render Postgres or Neon). Without it the data is in SQLite inside the
       # container and is lost on every deploy.
       - key: sql_connection
