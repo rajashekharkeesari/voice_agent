@@ -42,7 +42,7 @@ from pipecat_gnani import GnaniTTSService
 from backend.db.connection import get_session, init_db
 from backend.Graph.workflow import VoiceGraph
 from backend.nodes.agent_runner import warm_up
-from backend.pipecat.greeting import GreetingPlayer
+from backend.pipecat.greeting import GREETING_TEXT, GreetingPlayer, load_greeting_audio
 from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
 from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
@@ -52,6 +52,17 @@ from backend.services.session_log_service import SessionLogService
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 
 init_db()  # creates new tables (like voice_sessions) if they don't exist yet
+
+
+@runner_app.on_event("startup")
+async def _startup_warm_up():
+    """Pre-load tools, models, and cached greeting before the first caller connects."""
+    asyncio.create_task(warm_up())
+    gnani_key = os.getenv("GNANI_API_KEY", "")
+    if gnani_key:
+        asyncio.create_task(
+            asyncio.to_thread(load_greeting_audio, GREETING_TEXT, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
+        )
 
 
 # ---- Sessions view: read saved sessions (the frontend calls these) ----------
@@ -250,8 +261,6 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         caller["id"] = str(caller_id or "web-client")
         await session.start(caller["id"])  # the session starts when Start is clicked
         graph_processor.set_participant_id(caller["id"])
-        # Load the tools now, while the greeting plays, so the first answer is fast.
-        asyncio.create_task(warm_up())
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
