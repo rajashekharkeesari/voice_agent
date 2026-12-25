@@ -13,12 +13,10 @@ from datetime import datetime
 
 import pytest
 
-from backend.nodes.conditional_node import route_from_input
+from backend.nodes.conditional_node import decide_route
 from backend.services.appointment_service import AppointmentService
-from backend.services.doctorservice import DoctorService
-from backend.services.hospitalavailability_service import (
-    DoctorAvailabilityService,
-)
+from backend.services.doctor_service import DoctorService
+from backend.services.doctor_availability_service import DoctorAvailabilityService
 from backend.services.patient_service import PatientService
 
 
@@ -206,4 +204,4 @@ class TestFailByDesign:
     ],
 )
 def test_routing(utterance, expected):
-    assert route_from_input({"input": utterance}) == expected
+    assert decide_route(utterance) == expected

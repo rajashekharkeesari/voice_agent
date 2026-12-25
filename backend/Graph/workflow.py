@@ -1,138 +1,273 @@
-"""Two-node LangGraph workflow for the hospital voice assistant.
+"""The LangGraph workflow of the voice assistant.
 
-Structure (as designed):
+    START -> supervisor -> END                      (supervisor answers)
+    START -> supervisor -> appointment -> supervisor -> END   (appointment turn)
 
-    START -> supervisor
-    supervisor -> (conditional) -> appointment | END
-    appointment -> supervisor        (loops back; supervisor then ENDs)
+The supervisor decides the route. For an appointment turn the appointment node
+answers and sets handled=True. The graph then returns to the supervisor, which
+sees handled=True and ends the turn.
 
-The conditional routes to the appointment node when the request is
-appointment-related and hasn't been handled yet. The appointment node sets
-`handled=True`, so on the loop-back the supervisor conditional goes to END
-(no infinite loop).
-
-pipecat integration: pipecat's LangchainProcessor calls
-``compiled_graph.astream({"input": text})`` and streams the yielded text to
-TTS. The raw StateGraph yields state updates, so we wrap it in a small adapter
-(``compiled_graph``) that runs the graph and yields the final ``output`` text.
-The plain compiled graph is exported as ``app``.
+Pipecat calls the graph through `compiled_graph` (see VoiceGraph below).
 """
 
+import asyncio
 from typing import Any, AsyncIterator
 
 from langchain_core.runnables import Runnable
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from loguru import logger
 
+from backend.nodes import filler
+from backend.nodes.call_details import save_record
+from backend.nodes.confirmation import is_yes
+from backend.nodes.agent_runner import token_sink
 from backend.nodes.appointment_node import appointment_node
-from backend.nodes.conditional_node import (
-    supervisor_to_appointment_condition,
-)
-from backend.nodes.streaming import (
-    DEFAULT_THREAD_ID,
-    _get_async_checkpointer,
-)
+from backend.nodes.conditional_node import supervisor_to_appointment_condition
 from backend.nodes.supervisor_node import supervisor_node
-from backend.states.Hospital_state import HospitalState
+from backend.pipecat.language_tracker import reply_language
+from backend.pipecat.session_cost import current_session, current_turn
+from backend.states.hospital_state import HospitalState
 
-# ---------------------------------------------------------------------------
-# Build the graph
-# ---------------------------------------------------------------------------
-workflow = StateGraph(HospitalState)
+DEFAULT_THREAD_ID = "default"
+DEFAULT_LANGUAGE = "en-IN"
 
-workflow.add_node("supervisor", supervisor_node)
-workflow.add_node("appointment", appointment_node)
-
-workflow.add_edge(START, "supervisor")
-
-workflow.add_conditional_edges(
+graph = StateGraph(HospitalState)
+graph.add_node("supervisor", supervisor_node)
+graph.add_node("appointment", appointment_node)
+graph.add_edge(START, "supervisor")
+graph.add_conditional_edges(
     "supervisor",
     supervisor_to_appointment_condition,
-    {
-        "appointment": "appointment",
-        END: END,
-    },
+    {"appointment": "appointment", END: END},
 )
+graph.add_edge("appointment", "supervisor")
 
-workflow.add_edge("appointment", "supervisor")
-
-# Compile with a persistent ASYNC checkpointer so each caller's conversation is
-# remembered across turns (identity, reason, booking details). pipecat invokes
-# the graph asynchronously (ainvoke/astream), which the sync SqliteSaver can't
-# serve.
-app = workflow.compile(checkpointer=_get_async_checkpointer())
+# The checkpointer remembers each call's conversation between turns. It lives in
+# memory, so it is cleared when the voice bot restarts. What the agent learned
+# about the patient is also saved in the database (the call state tools).
+app = graph.compile(checkpointer=InMemorySaver())
 
 
-# ---------------------------------------------------------------------------
-# pipecat adapter: {"input": text} -> streamed reply text
-# ---------------------------------------------------------------------------
-def _extract_input(payload: Any) -> str:
-    if isinstance(payload, str):
-        return payload
-    if isinstance(payload, dict):
-        return (
-            payload.get("input")
-            or payload.get("text")
-            or payload.get("message")
-            or ""
-        )
-    return getattr(payload, "input", "") or ""
+def _caller_text_before_last_reply(messages: list) -> str:
+    """What the caller said just before the bot's last reply ("" if nothing)."""
+    seen_reply = False
+    for item in reversed(messages):
+        if item["role"] == "assistant":
+            seen_reply = True
+        elif seen_reply:
+            return item["content"]
+    return ""
 
 
-def _output_of(result) -> str:
-    if isinstance(result, dict):
-        return result.get("output", "") or ""
-    return getattr(result, "output", "") or ""
+# How long a new turn waits for a talked-over turn to finish (one model answer plus tools).
+UNFINISHED_WAIT_SECONDS = 20
 
 
-def _thread_config(config) -> dict:
-    """pipecat passes config={"configurable": {"session_id": <participant>}}.
-    Map it to the thread_id the checkpointer needs so each caller has isolated
-    conversation memory. Each turn starts a fresh `handled`/`output` by
-    resetting those; identity/reason persist via the checkpointer + call-state
-    store."""
-    thread_id = DEFAULT_THREAD_ID
-    if isinstance(config, dict):
-        configurable = config.get("configurable") or {}
-        thread_id = (
-            configurable.get("thread_id")
-            or configurable.get("session_id")
-            or DEFAULT_THREAD_ID
-        )
-    return {"configurable": {"thread_id": thread_id}}
+def _log_failure(task: asyncio.Task):
+    """A talked-over turn runs on its own: report its error instead of losing it."""
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("A talked-over turn failed: {!r}", task.exception())
 
 
-class _VoiceGraphRunnable(Runnable):
-    """Adapter consumed by pipecat's LangchainProcessor.
+def _thread_id(config) -> str:
+    """Pipecat passes the caller id as configurable.session_id."""
+    configurable = (config or {}).get("configurable", {})
+    return configurable.get("thread_id") or configurable.get("session_id") or DEFAULT_THREAD_ID
 
-    astream({"input": text}) -> yields the graph's final reply text.
+
+class VoiceGraph(Runnable):
+    """Lets Pipecat's LangchainProcessor use the graph.
+
+    Pipecat sends {"input": <what the caller said>} and speaks the text it gets back.
+    get_language returns the language code of the caller's latest sentence, for
+    example "te-IN". The AI model replies in that language.
+    session (a SessionCost) counts the LLM tokens of this call, if given.
     """
 
-    async def astream(
-        self, input: Any, config=None, **kwargs
-    ) -> AsyncIterator[str]:
-        user_text = _extract_input(input)
-        result = await app.ainvoke(
-            {"input": user_text, "handled": False, "output": ""},
-            config=_thread_config(config),
-        )
-        text = _output_of(result)
-        if text:
-            yield text
+    def __init__(self, get_language=lambda: DEFAULT_LANGUAGE, session=None):
+        self.get_language = get_language
+        self.session = session
+        # async function(text) that speaks a line at once (the pipeline sets it to
+        # push a TTSSpeakFrame). Streamed text waits in pipecat's sentence splitter
+        # until the next character arrives, so a filler sent as text would only be
+        # spoken together with the answer. Without it, the filler is yielded as text.
+        self.speak = None
+        # True while a reply is being made. The caller is not "silent" then: the bot is the one
+        # who is slow (see idle_nudge.py).
+        self.busy = False
+        # The bot's last reply and its language: a name said after "What is your
+        # name?" must not switch the language (see reply_language).
+        self._language = None
+        self._last_reply = ""
+        # A turn the caller talked over. It is not cancelled: it finishes in the background, so
+        # what the caller said, the reply and what the tools learned (a booking, the patient)
+        # reach the history and the call state. The next turn waits for it. Cancelling it lost
+        # the caller's name once, and could lose a booking that was already in the database.
+        self._unfinished: asyncio.Task | None = None
+
+    def _language_for(self, user_text: str) -> str:
+        detected = self.get_language()
+        return reply_language(detected, self._language or detected, self._last_reply, user_text)
 
     async def ainvoke(self, input: Any, config=None, **kwargs) -> str:
-        user_text = _extract_input(input)
+        user_text = input["input"] if isinstance(input, dict) else str(input)
+        language = self._language_for(user_text)
+        # The agent reads this to count the tokens of this call's model requests.
+        current_session.set(self.session)
         result = await app.ainvoke(
-            {"input": user_text, "handled": False, "output": ""},
-            config=_thread_config(config),
+            # Reset the per-turn fields; the conversation history stays in the checkpointer.
+            {
+                "input": user_text,
+                "language": language,
+                "output": "",
+                "route": "",
+                "handled": False,
+            },
+            config={"configurable": {"thread_id": _thread_id(config)}},
         )
-        return _output_of(result)
+        self._language, self._last_reply = language, result["output"]
+        return result["output"]
+
+    async def astream(self, input: Any, config=None, **kwargs) -> AsyncIterator[str]:
+        """Yields a filler line as soon as a lookup starts, then the answer.
+
+        Pipecat speaks each yielded piece right away, so the caller hears
+        "One moment, I'm looking up your record." while the tools run.
+        With a session, the response is recorded: latency, tools, tokens, cost.
+        """
+        user_text = input["input"] if isinstance(input, dict) else str(input)
+        language = self._language_for(user_text)
+        record = self.session.new_turn(user_text, language) if self.session else None
+        self.busy = True
+        unfinished = self._unfinished if self._unfinished and not self._unfinished.done() else None
+
+        lines = asyncio.Queue()
+        speaker, token = filler.start_turn(lambda text: lines.put_nowait(("filler", text)))
+        # A "yes" whose tool is certain gets its line now, not after the model decides (1-5 s).
+        # Not while a talked-over turn is still running: the history it reads is not complete yet.
+        if unfinished is None:
+            speaker.say(await self._early_line(user_text, language, config))
+        turn_token = current_turn.set(record)
+        sink_token = token_sink.set(lambda text: lines.put_nowait(("token", text)))
+        try:
+            # The task copies the current context, so the tools see this turn's
+            # speaker and record, and run_turn streams tokens into `lines`.
+            turn = asyncio.create_task(self._after(unfinished, self.ainvoke(input, config)))
+        finally:
+            filler.end_turn(token)
+            current_turn.reset(turn_token)
+            token_sink.reset(sink_token)
+
+        reply = ""
+        streamed = False
+        next_line = None
+        got_text = False  # anything for the caller (a tool line or the answer) arrived
+
+        async def say_thinking_line():
+            """"One moment." when nothing has been said yet: the model can take 4-9 s."""
+            await asyncio.sleep(filler.THINKING_SECONDS)
+            if not got_text and lines.empty() and not speaker.said and not turn.done():
+                lines.put_nowait(("filler", filler.thinking_line(language)))
+
+        thinking = asyncio.ensure_future(say_thinking_line()) if filler.THINKING_SECONDS > 0 else None
+        try:
+            while True:
+                if next_line is None:
+                    next_line = asyncio.ensure_future(lines.get())
+                await asyncio.wait({next_line, turn}, return_when=asyncio.FIRST_COMPLETED)
+                if not next_line.done():
+                    next_line.cancel()
+                    break
+                kind, text = next_line.result()
+                next_line = None
+                got_text = True
+                if record:
+                    self.session.first_text_sent(record)
+                if kind == "filler":
+                    if self.speak:
+                        await self.speak(text)  # spoken right away
+                    else:
+                        # Pipecat joins pieces without spaces, so end the line with one.
+                        yield text + " "
+                else:
+                    streamed = True
+                    yield text
+
+            reply = await turn
+            if reply and not streamed:
+                if record:
+                    self.session.first_text_sent(record)
+                yield reply
+        finally:
+            self.busy = False
+            if thinking:
+                thinking.cancel()
+            if not turn.done():
+                # The caller talked over the bot. Nothing more is spoken from this turn, but it
+                # finishes, so its words, reply and tool results are kept (see _unfinished).
+                self._unfinished = turn
+                turn.add_done_callback(_log_failure)
+                if record:
+                    record.kind = "interrupted"
+            if record:
+                record.finish(reply, speaker.said)
+                # Saved in the background: it waits for the answer's first audio.
+                self.session.finish_turn(record)
+
+    @staticmethod
+    async def _after(unfinished: asyncio.Task | None, next_turn):
+        """Run next_turn once the talked-over turn has finished (at most UNFINISHED_WAIT_SECONDS)."""
+        if unfinished is not None:
+            try:
+                await asyncio.wait_for(asyncio.shield(unfinished), timeout=UNFINISHED_WAIT_SECONDS)
+            except Exception as error:  # noqa: BLE001 - a slow or failed turn must not block the next one
+                logger.warning("The talked-over turn did not finish cleanly ({!r}).", error)
+        return await next_turn
+
+    async def _early_line(self, user_text: str, language: str, config) -> str:
+        """The tool line to say before the model answers (filler.early_line), or ""."""
+        if not is_yes(user_text):
+            return ""  # only a "yes" can make the next tool certain; nothing else to read
+        try:
+            snapshot = await app.aget_state({"configurable": {"thread_id": _thread_id(config)}})
+            messages = (snapshot.values or {}).get("messages_list") or []
+        except Exception as error:  # noqa: BLE001 - a missing line must not break the turn
+            logger.warning("Could not read the call history ({}).", error)
+            return ""
+        return filler.early_line(user_text, language, self._last_reply, _caller_text_before_last_reply(messages))
+
+    async def remember_greeting(self, caller_id: str, text: str):
+        """Put the greeting into this caller's history.
+
+        The greeting is played from a cached file, outside the graph. Without
+        this, the model would not know it already greeted and would greet again.
+        """
+        config = {"configurable": {"thread_id": _thread_id({"configurable": {"session_id": caller_id}})}}
+        await app.aupdate_state(config, {"messages_list": [{"role": "assistant", "content": text}]})
+        self._last_reply = text
+
+        if self.session:  # show the greeting in the session's conversation (it costs nothing)
+            record = self.session.new_turn("", self.get_language(), kind="greeting")
+            record.finish(text)
+            await self.session.save_turn(record)
+
+    async def save_record(self, caller_id: str):
+        """Write the record of the call to the database, once, when the call ends.
+
+        During the call the record lives in the graph state (memory); only a booking,
+        move or cancellation is written at once (see nodes/auto_save.py).
+        """
+        thread_id = _thread_id({"configurable": {"session_id": caller_id}})
+        try:
+            snapshot = await app.aget_state({"configurable": {"thread_id": thread_id}})
+            if snapshot.values:  # a call with no turns has nothing to save
+                await asyncio.to_thread(save_record, thread_id, dict(snapshot.values))
+        except Exception as error:  # noqa: BLE001 - the end of a call must not fail on this
+            logger.warning("Could not save the record of the call ({}).", error)
 
     def invoke(self, input: Any, config=None, **kwargs) -> str:
-        import asyncio
-
-        # The graph uses an async checkpointer, so run the async path.
-        return asyncio.run(self.ainvoke(input, config, **kwargs))
+        return asyncio.run(self.ainvoke(input, config))
 
 
-# What pipecat imports.
-compiled_graph = _VoiceGraphRunnable()
+compiled_graph = VoiceGraph()

@@ -2,7 +2,13 @@
 .env
 backend/.env
 *.env
+.env.local
+.env.*.local
 !*.env.example
+# ---- Vercel CLI ----
+.vercel/
+*.bak
+*.bak[0-9]
 
 # ---- Python ----
 __pycache__/
@@ -32,3 +38,6 @@ frontend/dist/
 *.log
 pip_install.log
 .DS_Store
+
+# ---- Cached greeting audio (made again automatically) ----
+backend/pipecat/cache/

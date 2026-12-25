@@ -100,3 +100,27 @@ class TestCallState:
         state = svc.get(tid)
         assert state["patient_name"] == "Jane Doe"
         assert state["call_type"] == "book"
+
+
+# ---------------------------------------------------------------------------
+# Names said in another script (the caller says it in Telugu, it was saved in
+# Devanagari or English letters)
+# ---------------------------------------------------------------------------
+def test_identify_name_in_another_script(session):
+    svc = PatientService(session)
+    svc.register_patient("केसरी राजा शेखर", 30, "9392523393")
+    result = svc.identify_patient("9392523393", "కేసరి రాజశేఖర్")
+    assert result["found"] is True
+
+
+def test_identify_english_name_said_in_telugu(session):
+    svc = PatientService(session)
+    svc.register_patient("Raj Kumar", 34, "9876543210")
+    assert svc.identify_patient("9876543210", "రాజ్ కుమార్")["found"] is True
+
+
+def test_identify_still_rejects_a_different_name(session):
+    svc = PatientService(session)
+    svc.register_patient("केसरी राजा शेखर", 30, "9392523393")
+    result = svc.identify_patient("9392523393", "Sunita Rao")
+    assert result["found"] is False and result["reason"] == "name_mismatch"

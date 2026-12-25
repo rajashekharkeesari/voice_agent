@@ -1,98 +1,54 @@
-"""Supervisor node (receptionist front).
+"""Supervisor node: the front desk of the call.
 
-Greets, identifies the patient (phone + name), offers registration, finds and
-classifies the reason for the call, and handles non-appointment reasons
-(availability, general hospital questions) itself. Appointment-type reasons are
-routed onward to the appointment node by the conditional edge.
+It decides who answers this turn. If the turn is an appointment turn it does
+nothing and the graph moves on to the appointment node. Otherwise it answers
+itself: greeting, identifying the patient, hospital questions, availability.
 
-Runs a tool-using ReAct sub-agent so it can call the MCP tools and the call
-state tools. The caller's thread_id (for memory + the state store) is read from
-the LangGraph config.
+The call details (patient, reason, doctor...) are fields of the graph state. The
+node reads them from `state`, and returns what changed this turn (collected by
+call_details.collecting) so the next turn finds them there.
 """
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from loguru import logger
 
-from backend.agents.receptionist_agent import build_supervisor_prompt
-from backend.LLM.llm import get_llm
-from backend.mcp_client.client import load_mcp_tools_sync
+from backend.agents.prompts import SUPERVISOR_TOOLS, build_supervisor_prompt
+from backend.nodes.agent_runner import (
+    add_turn,
+    load_directory,
+    run_turn,
+    thread_id_from_config,
+)
+from backend.nodes.call_details import collecting, from_state
+from backend.nodes.conditional_node import choose_route
 
-
-def _as_text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts = []
-        for block in content:
-            if isinstance(block, dict):
-                parts.append(block.get("text", ""))
-            else:
-                parts.append(str(block))
-        return " ".join(p for p in parts if p).strip()
-    return str(content)
+ERROR_REPLY = "Sorry, something went wrong. Please try again."
 
 
-def _extract_text(result) -> str:
-    """Pull the final assistant text out of a react-agent result or a plain
-    LLM response."""
-    if isinstance(result, dict) and "messages" in result:
-        for message in reversed(result["messages"]):
-            if isinstance(message, AIMessage) and message.content:
-                return _as_text(message.content)
-        return ""
-    return _as_text(getattr(result, "content", result))
+async def supervisor_node(state, config):
+    # The appointment node already answered this turn and the graph came back
+    # here. Do nothing, or its reply would be overwritten.
+    if state.handled:
+        return {}
 
+    thread_id = thread_id_from_config(config)
+    with collecting() as learned:
+        route = await choose_route(thread_id, state)
+        if route == "appointment":
+            return {"route": route, **learned}
 
-def _get(state, key, default=None):
-    if isinstance(state, dict):
-        return state.get(key, default)
-    return getattr(state, key, default)
+        directory = await load_directory()
+        # What the state says, plus what this turn has learned already.
+        prompt = build_supervisor_prompt(thread_id, {**from_state(state), **learned}, state.language, directory)
+        try:
+            reply = await run_turn(prompt, state, thread_id, tool_names=SUPERVISOR_TOOLS)
+        except Exception as error:  # noqa: BLE001 - never leave the caller in silence
+            logger.error("supervisor_node failed: {}", error)
+            reply = ERROR_REPLY
 
-
-def _thread_id_from_config(config) -> str:
-    if isinstance(config, dict):
-        configurable = config.get("configurable") or {}
-        return (
-            configurable.get("thread_id")
-            or configurable.get("session_id")
-            or "default"
-        )
-    return "default"
-
-
-def supervisor_node(state, config=None):
-    """LangGraph node. Returns {"output": <reply>} (handled stays False so the
-    conditional can route to the appointment node when needed)."""
-    user_text = _get(state, "input", "")
-    thread_id = _thread_id_from_config(config)
-    prompt = build_supervisor_prompt(thread_id)
-
-    try:
-        tools = load_mcp_tools_sync()
-        if tools:
-            from langgraph.prebuilt import create_react_agent
-
-            agent = create_react_agent(
-                model=get_llm(), tools=tools, prompt=prompt
-            )
-            result = agent.invoke(
-                {"messages": [HumanMessage(content=user_text)]}
-            )
-            reply = _extract_text(result)
-        else:
-            response = get_llm().invoke(
-                [
-                    SystemMessage(content=prompt),
-                    HumanMessage(content=user_text),
-                ]
-            )
-            reply = _extract_text(response)
-    except Exception as exc:  # noqa: BLE001 - degrade gracefully for voice
-        from loguru import logger
-
-        logger.error("supervisor_node failed: {}", exc)
-        reply = (
-            "Sorry, I'm having trouble reaching the system right now. "
-            "Please try again in a moment."
-        )
-
-    return {"output": reply or "I'm sorry, could you repeat that?"}
+        reply = reply or "Sorry, could you repeat that?"
+        return {
+            "route": route,
+            "output": reply,
+            "messages_list": add_turn(state, state.input, reply),
+            **learned,
+        }

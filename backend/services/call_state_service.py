@@ -2,9 +2,10 @@ from datetime import datetime, timezone
 
 from backend.models.call_state import CallState
 
-# Fields the agent is allowed to update via the tool. Keeps the tool safe and
-# predictable (no arbitrary column writes).
-UPDATABLE_FIELDS = {
+# The details recorded about a call. The voice bot's code writes them (routing,
+# nodes/auto_save.py, nodes/turn_state.py); the update_call_state MCP tool can
+# still write the same names. thread_id and last_updated are handled separately.
+CALL_STATE_FIELDS = (
     "patient_id",
     "patient_name",
     "patient_phone_number",
@@ -17,63 +18,64 @@ UPDATABLE_FIELDS = {
     "preferred_time",
     "slot_id",
     "appointment_id",
+    "offered",
+    "upcoming_appointments",
+    "booking_status",
+    "language",
     "stage",
     "confirmed",
-}
+)
 
 
 class CallStateService:
-    """Reads/writes the per-conversation receptionist state (CallState),
-    keyed by thread_id. The agent updates this as it learns things from the
-    patient and as it makes decisions, so state reflects both sides."""
+    """Reads and writes what we know about one call, keyed by thread_id.
+
+    It is filled in by code while the caller talks (so the model needn't call a
+    tool to write it), and it tells us which step the call is in.
+    """
 
     def __init__(self, session):
         self.session = session
 
-    def _get_or_create(self, thread_id: str) -> CallState:
-        state = (
+    def find(self, thread_id: str) -> dict | None:
+        """Return the saved state, or None if nothing was saved yet."""
+        row = self._query(thread_id)
+        return self._to_dict(row) if row else None
+
+    def get(self, thread_id: str) -> dict:
+        """Return the saved state, creating an empty one on first use."""
+        return self._to_dict(self._get_or_create(thread_id))
+
+    def update(self, thread_id: str, **fields) -> dict:
+        """Save the given fields. Empty values ("" or None) are ignored."""
+        row = self._get_or_create(thread_id)
+        for name, value in fields.items():
+            if name in CALL_STATE_FIELDS and value not in (None, ""):
+                setattr(row, name, value)
+        row.last_updated = datetime.now(timezone.utc).isoformat()
+        self.session.commit()
+        self.session.refresh(row)
+        return self._to_dict(row)
+
+    def _query(self, thread_id: str) -> CallState | None:
+        return (
             self.session.query(CallState)
             .filter(CallState.thread_id == thread_id)
             .first()
         )
-        if state is None:
-            state = CallState(thread_id=thread_id)
-            self.session.add(state)
+
+    def _get_or_create(self, thread_id: str) -> CallState:
+        row = self._query(thread_id)
+        if row is None:
+            row = CallState(thread_id=thread_id)
+            self.session.add(row)
             self.session.commit()
-            self.session.refresh(state)
-        return state
-
-    def get(self, thread_id: str) -> dict:
-        state = self._get_or_create(thread_id)
-        return self._to_dict(state)
-
-    def update(self, thread_id: str, **fields) -> dict:
-        state = self._get_or_create(thread_id)
-        for key, value in fields.items():
-            if key in UPDATABLE_FIELDS and value is not None and value != "":
-                setattr(state, key, value)
-        state.last_updated = datetime.now(timezone.utc).isoformat()
-        self.session.commit()
-        self.session.refresh(state)
-        return self._to_dict(state)
+            self.session.refresh(row)
+        return row
 
     @staticmethod
-    def _to_dict(state: CallState) -> dict:
-        return {
-            "thread_id": state.thread_id,
-            "patient_id": state.patient_id,
-            "patient_name": state.patient_name,
-            "patient_phone_number": state.patient_phone_number,
-            "existing_patient": state.existing_patient,
-            "reason_for_call": state.reason_for_call,
-            "call_type": state.call_type,
-            "doctor_name": state.doctor_name,
-            "doctor_id": state.doctor_id,
-            "preferred_date": state.preferred_date,
-            "preferred_time": state.preferred_time,
-            "slot_id": state.slot_id,
-            "appointment_id": state.appointment_id,
-            "stage": state.stage,
-            "confirmed": state.confirmed,
-            "last_updated": state.last_updated,
-        }
+    def _to_dict(row: CallState) -> dict:
+        data = {"thread_id": row.thread_id, "last_updated": row.last_updated}
+        for name in CALL_STATE_FIELDS:
+            data[name] = getattr(row, name)
+        return data

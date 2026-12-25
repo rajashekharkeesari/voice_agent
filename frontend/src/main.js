@@ -1,6 +1,9 @@
 import { PipecatClient, RTVIEvent } from "@pipecat-ai/client-js";
 import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 
+import { apiUrl } from "./config.js";
+import { showSessionList } from "./sessions.js";
+
 // ---------------------------------------------------------------------------
 // DOM references
 // ---------------------------------------------------------------------------
@@ -12,10 +15,12 @@ const statusDot = document.getElementById("status-dot");
 const statusText = document.getElementById("status-text");
 const levelFill = document.getElementById("level-fill");
 const botAudio = document.getElementById("bot-audio");
+const costsEl = document.getElementById("costs");
 
-// Endpoint the Pipecat SmallWebRTC server exposes for the WebRTC offer.
-// Vite proxies /api -> http://localhost:7860 (see vite.config.js).
-const OFFER_ENDPOINT = "/api/offer";
+// The Pipecat runner's /start endpoint. It answers with a session id and the ICE (STUN/TURN)
+// servers the bot uses; the client then sends its WebRTC offer to /sessions/{id}/api/offer.
+// The TURN servers are what make audio work when the bot is hosted (Render has no incoming UDP).
+const START_ENDPOINT = apiUrl("/start");
 
 // ---------------------------------------------------------------------------
 // Chat rendering
@@ -66,18 +71,106 @@ function appendUserTranscript(data) {
   }
 }
 
-function appendBotTranscript(data) {
-  // data: { text }  — finalized bot output, sentence aggregated.
-  if (!data.text) return;
+// Bot text arrives as "bot-output" segments. The same sentence can be sent more
+// than once (an early "new" message and a later "completed" one, sometimes with
+// a different segment_id), so we dedupe by segment_id AND by normalized text.
+// A new bubble is started for every bot response (see onBotLlmStarted).
+let botSegments = new Map(); // segment_id -> <span>
+let botSeenText = new Set(); // normalized sentences already shown
+
+const normalize = (s) => s.replace(/\s+/g, " ").trim();
+
+function appendBotOutput(data) {
+  // data: { text, segment_id, will_be_spoken, spoken_status, ... }
+  if (!data || !data.text) return;
+  const text = normalize(data.text);
+  if (!text) return;
+
   if (!liveBotBubble) {
     liveBotBubble = createBubble("bot");
-    liveBotBubble.textContent = data.text;
-  } else {
-    // Bot sentences arrive one at a time; join them in the same turn.
-    liveBotBubble.textContent =
-      `${liveBotBubble.textContent} ${data.text}`.trim();
+    botSegments = new Map();
+    botSeenText = new Set();
   }
+
+  // Same segment re-sent (e.g. new -> completed): update in place.
+  const known = data.segment_id != null ? botSegments.get(data.segment_id) : null;
+  if (known) {
+    known.textContent = text;
+    botSeenText.add(text);
+    return;
+  }
+  // Same sentence under a different id: ignore.
+  if (botSeenText.has(text)) return;
+
+  const span = document.createElement("span");
+  span.textContent = text;
+  if (botSeenText.size > 0) liveBotBubble.appendChild(document.createTextNode(" "));
+  liveBotBubble.appendChild(span);
+  botSeenText.add(text);
+  if (data.segment_id != null) botSegments.set(data.segment_id, span);
   chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+// ---------------------------------------------------------------------------
+// Session cost panel
+// ---------------------------------------------------------------------------
+// The bot sends {type: "session-cost", ...} every second (backend/pipecat/session_cost.py).
+// One session = from clicking Start to clicking Stop.
+const rupees = (value) => `₹${(value || 0).toFixed(4)}`;
+const number = (value) => (value || 0).toLocaleString("en-IN");
+
+function minutesAndSeconds(seconds) {
+  const total = Math.floor(seconds || 0);
+  const mm = String(Math.floor(total / 60)).padStart(2, "0");
+  const ss = String(total % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+function setText(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+function showCosts(cost) {
+  setText("cost-time", minutesAndSeconds(cost.seconds));
+  setText("cost-total", rupees(cost.total_rupees));
+
+  const cached = cost.llm.cached_tokens ? ` (${number(cost.llm.cached_tokens)} cached)` : "";
+  setText("cost-llm-tokens", `${number(cost.llm.input_tokens)} in${cached} · ${number(cost.llm.output_tokens)} out`);
+  setText("cost-llm", rupees(cost.llm.rupees));
+
+  setText("cost-tts-chars", `${number(cost.tts.characters)} characters`);
+  setText("cost-tts", rupees(cost.tts.rupees));
+
+  setText("cost-stt-secs", `${cost.stt.seconds_sent.toFixed(1)} s sent of ${cost.stt.seconds_heard.toFixed(1)} s`);
+  setText("cost-stt", rupees(cost.stt.rupees));
+
+  // One line per model, e.g. "gemini-3.5-flash-lite: 4 requests, 6,120 in / 85 out, ₹0.0624"
+  setText(
+    "cost-models",
+    cost.llm.models
+      .map((m) => `${m.model}: ${m.requests} requests, ${number(m.input_tokens)} in / ${number(m.output_tokens)} out, ${rupees(m.rupees)}`)
+      .join("  ·  "),
+  );
+}
+
+function startCostPanel() {
+  costsEl.hidden = false;
+  costsEl.classList.remove("ended");
+  setText("cost-state", "This session");
+  setText("cost-time-label", "Time");
+  showCosts({
+    seconds: 0,
+    total_rupees: 0,
+    llm: { input_tokens: 0, output_tokens: 0, rupees: 0, models: [] },
+    tts: { characters: 0, rupees: 0 },
+    stt: { seconds_sent: 0, seconds_heard: 0, rupees: 0 },
+  });
+}
+
+function endCostPanel() {
+  costsEl.classList.add("ended");
+  setText("cost-state", "Session ended · total");
+  setText("cost-time-label", "Total time"); // Start to Stop
 }
 
 // ---------------------------------------------------------------------------
@@ -103,10 +196,15 @@ const pcClient = new PipecatClient({
     },
     onDisconnected: () => {
       setStatus("idle", "Disconnected");
+      endCostPanel(); // keep the last numbers as the session total
       micBtn.disabled = true;
       liveUserBubble = null;
       liveBotBubble = null;
       levelFill.style.width = "0%";
+    },
+    // Every bot response (greeting, each reply) gets its own bubble.
+    onBotLlmStarted: () => {
+      liveBotBubble = null;
     },
     onBotStartedSpeaking: () => setStatus("speaking", "Assistant speaking"),
     onBotStoppedSpeaking: () => setStatus("connected", "Listening"),
@@ -117,7 +215,12 @@ const pcClient = new PipecatClient({
 
     // Transcript events drive the chat UI.
     onUserTranscript: (data) => appendUserTranscript(data),
-    onBotTranscript: (data) => appendBotTranscript(data),
+    onBotOutput: (data) => appendBotOutput(data),
+
+    // Session cost from the bot.
+    onServerMessage: (data) => {
+      if (data?.type === "session-cost") showCosts(data);
+    },
 
     // Local mic level -> meter
     onLocalAudioLevel: (level) => {
@@ -148,11 +251,13 @@ async function connect() {
   try {
     connectBtn.disabled = true;
     setStatus("connecting", "Connecting…");
+    startCostPanel(); // a new session starts at zero
 
     // Initialize local media (prompts for mic permission) then negotiate
     // the WebRTC connection with the Pipecat bot.
-    await pcClient.connect({
-      webrtcRequestParams: { endpoint: OFFER_ENDPOINT },
+    await pcClient.startBotAndConnect({
+      endpoint: START_ENDPOINT,
+      requestData: { transport: "webrtc", enableDefaultIceServers: true },
     });
 
     connected = true;
@@ -199,6 +304,20 @@ micBtn.addEventListener("click", () => {
   pcClient.enableMic(!micMuted);
   micBtn.textContent = micMuted ? "Unmute mic" : "Mute mic";
   micBtn.classList.toggle("muted", micMuted);
+});
+
+// ---------------------------------------------------------------------------
+// Sessions view (see sessions.js): switch between the live call and saved sessions
+// ---------------------------------------------------------------------------
+const sessionsBtn = document.getElementById("sessions-btn");
+const historyEl = document.getElementById("history");
+
+sessionsBtn.addEventListener("click", () => {
+  const showHistory = historyEl.hidden;
+  historyEl.hidden = !showHistory;
+  chatEl.hidden = showHistory;
+  sessionsBtn.textContent = showHistory ? "Back to call" : "Sessions";
+  if (showHistory) showSessionList();
 });
 
 // Clean up the connection if the tab is closed.

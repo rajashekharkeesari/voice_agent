@@ -1,23 +1,49 @@
 from datetime import datetime
 
-from backend.db.connection import SessionLocal
+from backend.db.connection import get_session
 from backend.services.appointment_service import AppointmentService
+from backend.services.hospital_clock import hospital_today, past_date_message
+
+DATE_FORMATS = ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+
+# What the model is told when a slot can't be used (see AppointmentService.slot_problem).
+SLOT_MESSAGES = {
+    "slot_not_found": "That slot doesn't exist. Check the free times again with list_available_slots.",
+    "wrong_doctor": "That slot belongs to another doctor. Use a slot_id from list_available_slots for this doctor.",
+    "wrong_date": "That slot is on a different day than the date given. Use a slot_id from list_available_slots for that date.",
+    "slot_taken": "That slot is already booked. Offer another free time.",
+    "slot_unavailable": "That slot is not available. Offer another free time.",
+}
+
+RESCHEDULE_ERRORS = {
+    "not_found": "Appointment not found.",
+    "bad_date": "Invalid date. Use YYYY-MM-DD.",
+    **SLOT_MESSAGES,
+}
 
 
-def _parse_date(value):
-    """Accept ISO date/datetime strings; return a datetime or None."""
-    if not value:
-        return None
-    for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+def _parse_date(text):
+    """Turn an ISO date/datetime string into a datetime, or None if invalid."""
+    for date_format in DATE_FORMATS:
         try:
-            return datetime.strptime(value, fmt)
-        except ValueError:
+            return datetime.strptime(text, date_format)
+        except (TypeError, ValueError):
             continue
     return None
 
 
-def register_appointment_tools(mcp):
+def _appointment_dict(appointment):
+    return {
+        "id": appointment.id,
+        "patient_id": appointment.patient_id,
+        "doctor_id": appointment.doctor_id,
+        "appointment_date": appointment.appointment_date.isoformat(),
+        "slot_id": appointment.slot_id,
+        "status": appointment.status,
+    }
 
+
+def register_appointment_tools(mcp):
     @mcp.tool()
     def book_appointment(
         patient_id: int,
@@ -25,78 +51,54 @@ def register_appointment_tools(mcp):
         appointment_date: str,
         slot_id: int,
     ):
-        """Book an appointment. appointment_date is an ISO string
-        (YYYY-MM-DD or YYYY-MM-DDTHH:MM)."""
-        parsed = _parse_date(appointment_date)
-        if parsed is None:
+        """Book an appointment and mark its slot as occupied. appointment_date is
+        YYYY-MM-DD; slot_id must be one of that doctor's free slots on that date
+        (from list_available_slots)."""
+        date = _parse_date(appointment_date)
+        if date is None:
             return {
                 "success": False,
                 "message": "Invalid appointment_date. Use YYYY-MM-DD.",
             }
+        problem = past_date_message(date.date())
+        if problem:
+            return {"success": False, "message": problem}
 
-        db = SessionLocal()
-        try:
+        with get_session() as db:
             service = AppointmentService(db)
+            reason = service.slot_problem(doctor_id, date, slot_id)
+            if reason:
+                return {"success": False, "message": SLOT_MESSAGES[reason]}
             appointment = service.book_appointment(
                 patient_id=patient_id,
                 doctor_id=doctor_id,
-                appointment_date=parsed,
+                appointment_date=date,
                 slot_id=slot_id,
             )
-            if appointment is None:
-                return {
-                    "success": False,
-                    "message": "That slot is already booked.",
-                }
-            return {
-                "success": True,
-                "appointment": {
-                    "id": appointment.id,
-                    "patient_id": appointment.patient_id,
-                    "doctor_id": appointment.doctor_id,
-                    "appointment_date": appointment.appointment_date.isoformat(),
-                    "slot_id": appointment.slot_id,
-                    "status": appointment.status,
-                },
-            }
-        finally:
-            db.close()
+            if appointment is None:  # taken by another caller a moment ago
+                return {"success": False, "message": SLOT_MESSAGES["slot_taken"]}
+            # The slot is now occupied: it no longer shows in list_available_slots.
+            return {"success": True, "appointment": _appointment_dict(appointment)}
 
     @mcp.tool()
     def get_patient_appointments(patient_id: int):
-        """List all appointments for a patient."""
-        db = SessionLocal()
-        try:
-            service = AppointmentService(db)
-            appointments = service.get_appointments_for_patient(patient_id)
+        """List a patient's upcoming appointments (today or later, not cancelled)."""
+        with get_session() as db:
+            # Past and cancelled ones can't be changed; the model used to offer them anyway.
+            appointments = AppointmentService(db).get_upcoming_for_patient(patient_id, hospital_today())
             return {
                 "success": True,
-                "appointments": [
-                    {
-                        "id": a.id,
-                        "doctor_id": a.doctor_id,
-                        "appointment_date": a.appointment_date.isoformat(),
-                        "slot_id": a.slot_id,
-                        "status": a.status,
-                    }
-                    for a in appointments
-                ],
+                "appointments": [_appointment_dict(a) for a in appointments],
             }
-        finally:
-            db.close()
 
     @mcp.tool()
     def cancel_appointment(appointment_id: int):
         """Cancel an existing appointment (frees its slot)."""
-        db = SessionLocal()
-        try:
-            service = AppointmentService(db)
-            appointment = service.cancel_appointment(appointment_id)
+        with get_session() as db:
+            appointment = AppointmentService(db).cancel_appointment(appointment_id)
             if appointment is None:
                 return {"success": False, "message": "Appointment not found."}
             return {"success": True, "status": appointment.status}
-        finally:
-            db.close()
 
     @mcp.tool()
     def reschedule_appointment(
@@ -106,45 +108,28 @@ def register_appointment_tools(mcp):
     ):
         """Move an appointment to a new slot (and optionally a new date,
         'YYYY-MM-DD'). Frees the old slot and books the new one."""
-        parsed_date = None
+        new_date = None
         if new_appointment_date:
-            parsed_date = _parse_date(new_appointment_date)
-            if parsed_date is None:
+            new_date = _parse_date(new_appointment_date)
+            if new_date is None:
                 return {
                     "success": False,
                     "message": "Invalid new_appointment_date. Use YYYY-MM-DD.",
                 }
+            problem = past_date_message(new_date.date())
+            if problem:
+                return {"success": False, "message": problem}
 
-        db = SessionLocal()
-        try:
-            service = AppointmentService(db)
-            result = service.reschedule_appointment(
+        with get_session() as db:
+            result = AppointmentService(db).reschedule_appointment(
                 appointment_id=appointment_id,
                 new_slot_id=new_slot_id,
-                new_appointment_date=parsed_date,
+                new_appointment_date=new_date,
             )
             if not result["ok"]:
-                messages = {
-                    "not_found": "Appointment not found.",
-                    "slot_unavailable": "That slot is not available.",
-                    "slot_conflict": "That slot is already booked.",
-                    "bad_date": "Invalid date. Use YYYY-MM-DD.",
-                }
-                return {
-                    "success": False,
-                    "message": messages.get(result["reason"], "Could not reschedule."),
-                }
-            appt = result["appointment"]
+                message = RESCHEDULE_ERRORS.get(result["reason"], "Could not reschedule.")
+                return {"success": False, "message": message}
             return {
                 "success": True,
-                "appointment": {
-                    "id": appt.id,
-                    "patient_id": appt.patient_id,
-                    "doctor_id": appt.doctor_id,
-                    "appointment_date": appt.appointment_date.isoformat(),
-                    "slot_id": appt.slot_id,
-                    "status": appt.status,
-                },
+                "appointment": _appointment_dict(result["appointment"]),
             }
-        finally:
-            db.close()

@@ -240,3 +240,280 @@ body {
   background: linear-gradient(90deg, var(--accent), var(--user));
   transition: width 0.08s linear;
 }
+
+/* ---- Session cost panel ---- */
+.costs {
+  padding: 10px 20px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  font-size: 0.82rem;
+}
+
+.costs-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.costs-head strong {
+  margin-left: auto;
+  font-size: 1rem;
+  color: var(--accent);
+}
+
+.costs.ended .costs-head strong {
+  color: var(--text);
+}
+
+.costs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.cost {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
+.cost .label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cost .rupees {
+  font-weight: 600;
+}
+
+.cost-models {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+/* ---- Sessions view ---- */
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.btn.small {
+  padding: 6px 12px;
+  font-size: 0.8rem;
+}
+
+.history {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  font-size: 0.88rem;
+}
+
+.history h2 {
+  font-size: 0.95rem;
+  margin: 0 0 12px;
+}
+
+.session-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-row:hover {
+  border-color: var(--muted);
+}
+
+.session-row .when {
+  color: var(--muted);
+}
+
+.session-row .money {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.tag.live {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.tag.warn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.detail-head h2 {
+  margin: 0;
+}
+
+.detail-totals {
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.turn {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--panel-2);
+}
+
+.turn .said {
+  margin: 4px 0;
+  line-height: 1.45;
+}
+
+.turn .said .who {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-right: 6px;
+}
+
+.turn .filler {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.turn .meta {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.chip.failed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* ---- Latency steps and usage table (Sessions view) ---- */
+.latency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.latency-title {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: help;
+}
+
+.step.main {
+  border-color: var(--accent);
+}
+
+.step-label {
+  font-size: 0.68rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.step-value {
+  color: var(--text);
+  font-weight: 600;
+}
+
+table.usage {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0 12px;
+  font-size: 0.8rem;
+}
+
+table.usage th,
+table.usage td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+table.usage th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+table.usage td {
+  color: var(--text);
+}
+
+table.usage .money {
+  text-align: right;
+  white-space: nowrap;
+}
+
+table.usage tr.total td {
+  font-weight: 600;
+  border-bottom: none;
+}

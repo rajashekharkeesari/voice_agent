@@ -1,0 +1,60 @@
+# Render blueprint: the voice bot + hospital tools server (one Docker web service).
+# Render -> New -> Blueprint -> pick this repo. Values marked sync: false are asked for once.
+services:
+  - type: web
+    name: voice-agent-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Voice calls need an always-on instance: the free plan sleeps and drops calls.
+    plan: starter
+    region: singapore  # closest Render region to India
+    healthCheckPath: /status
+    autoDeploy: true
+    envVars:
+      # --- Secrets (entered in the Render dashboard) ---
+      - key: GNANI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      # Postgres URL (Render Postgres or Neon). Without it the data is in SQLite inside the
+      # container and is lost on every deploy.
+      - key: sql_connection
+        sync: false
+      # TURN relay for the WebRTC audio: Render does not accept incoming UDP. JSON list, e.g.
+      # [{"urls":"turn:global.relay.metered.ca:443?transport=tcp","username":"...","credential":"..."}]
+      - key: PIPECAT_ICE_SERVERS
+        sync: false
+      # The Vercel address of the frontend, e.g. https://voice-agent.vercel.app (comma-separated).
+      - key: PIPECAT_ALLOWED_ORIGINS
+        sync: false
+      # Protects the saved transcripts (/api/sessions). Render makes a random key; copy it from
+      # the dashboard and enter it once on the Sessions page.
+      - key: SESSIONS_API_KEY
+        generateValue: true
+
+      # --- Settings ---
+      - key: MCP_SERVER_URL
+        value: http://127.0.0.1:8000/mcp
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: LLM_TEMPERATURE
+        value: "0.3"
+      - key: LLM_REASONING_EFFORT
+        value: none
+      - key: GEMINI_THINKING_LEVEL
+        value: minimal
+      - key: GEMINI_THINKING_BUDGET
+        value: "0"
+      - key: LLM_FALLBACK_PROVIDER
+        value: custom
+      - key: LLM_FALLBACK_MODEL
+        value: evon-v3.5
+      - key: LLM_BASE_URL
+        value: https://api.vachana.ai/v1
+      - key: HOSPITAL_TIMEZONE
+        value: Asia/Kolkata

@@ -1,0 +1,3 @@
+# For running the tests locally: pip install -r backend/requirements-dev.txt
+-r requirements.txt
+pytest>=8.0

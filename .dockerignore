@@ -1,0 +1,21 @@
+# Only backend code and start.sh go into the image.
+.git
+voice_agent/
+.venv/
+venv/
+frontend/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+backend/tests/
+backend/pipecat/cache/
+# Secrets and local data never go into the image: Render passes them as environment variables.
+.env
+**/.env
+*.env
+*.db
+*.sqlite
+*.sqlite3
+*.log
+*.bak
+*.bak[0-9]

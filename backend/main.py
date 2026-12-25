@@ -6,7 +6,7 @@ Run this once to create the SQLite tables:
 
 The three runnable processes of this project are:
     1. MCP server : python -m backend.mcp_server.mcp
-    2. Voice bot  : python -m backend.pipecat.voice_to_text
+    2. Voice bot  : python -m backend.pipecat.pipeline
     3. Frontend   : (see ../frontend)  npm run dev
 """
 
@@ -20,3 +20,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

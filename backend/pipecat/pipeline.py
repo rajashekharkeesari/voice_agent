@@ -1,0 +1,291 @@
+"""The voice bot: microphone -> speech to text -> LangGraph -> text to speech.
+
+Run from the project root:
+    python -m backend.pipecat.pipeline
+
+It serves the WebRTC connection that the browser frontend talks to (port 7860).
+
+Languages: speech to text detects the language of every sentence. The AI answers
+in that language, and text to speech speaks the language of the reply text.
+
+Greeting: a fixed line, synthesized once and played from a cached file when the
+caller connects (see greeting.py), so it starts at once and costs nothing per call.
+"""
+
+import asyncio
+import os
+import secrets
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import Header, HTTPException
+from loguru import logger
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
+from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.worker import PipelineParams, PipelineWorker
+from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMContextAggregatorPair,
+    LLMUserAggregatorParams,
+)
+from pipecat.processors.frameworks.langchain import LangchainProcessor
+from pipecat.runner.run import app as runner_app  # pipecat's web server (port 7860)
+from pipecat.runner.types import RunnerArguments
+from pipecat.runner.utils import create_transport
+from pipecat.transports.base_transport import BaseTransport, TransportParams
+from pipecat.workers.runner import WorkerRunner
+from pipecat_gnani import GnaniTTSService
+
+from backend.db.connection import get_session, init_db
+from backend.Graph.workflow import VoiceGraph
+from backend.nodes.agent_runner import warm_up
+from backend.pipecat.greeting import GreetingPlayer
+from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
+from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
+from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
+from backend.pipecat.speech_gate import GatedGnaniSTTService
+from backend.pipecat.turn_end import ShortAnswerTurnStop
+from backend.services.session_log_service import SessionLogService
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
+
+init_db()  # creates new tables (like voice_sessions) if they don't exist yet
+
+
+# ---- Sessions view: read saved sessions (the frontend calls these) ----------
+# The sessions hold every call's transcript (patient names, phone numbers). When the bot is on the
+# internet, set SESSIONS_API_KEY: then only a request with "Authorization: Bearer <key>" gets them.
+# Without it (local runs) they are open.
+SESSIONS_API_KEY = os.getenv("SESSIONS_API_KEY", "")
+
+
+def _check_sessions_key(authorization: str | None):
+    if SESSIONS_API_KEY and not secrets.compare_digest(authorization or "", f"Bearer {SESSIONS_API_KEY}"):
+        raise HTTPException(status_code=401, detail="A valid sessions key is needed")
+
+
+@runner_app.get("/api/sessions")
+def list_sessions(authorization: str | None = Header(default=None)):
+    """The latest sessions, newest first, with their totals."""
+    _check_sessions_key(authorization)
+    with get_session() as db:
+        return SessionLogService(db).list_sessions()
+
+
+@runner_app.get("/api/sessions/{session_id}")
+def session_details(session_id: int, authorization: str | None = Header(default=None)):
+    """One session with every response: conversation, tools, latency and cost."""
+    _check_sessions_key(authorization)
+    with get_session() as db:
+        details = SessionLogService(db).get_session(session_id)
+    if details is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return details
+
+# The languages callers are likely to speak. Gnani speech-to-text detects which one
+# is used in every sentence (2 to 4 codes). The ORDER matters: with Telugu first,
+# Gnani wrote English sentences in Telugu letters. English first was the most
+# accurate in tests. Add more if you need them, for example "ta-IN" for Tamil.
+LIKELY_LANGUAGES = ["en-IN", "hi-IN", "te-IN"]
+
+VOICE = "Avinash"  # every timbre-v3.0 voice speaks all languages
+AUDIO_OUT_SAMPLE_RATE = 24000  # the bot's audio; the cached greeting uses the same rate
+COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
+# Seconds of silence before the voice detector says the caller stopped speaking.
+VAD_STOP_SECS = 0.5
+# The end-of-turn model (Smart Turn) decides if the caller has finished. When it thinks a
+# sentence is unfinished, it waits this long in silence before ending the turn anyway.
+# Pipecat's default is 3 s, and Smart Turn often thinks a one-word "Yes." is unfinished:
+# in the recorded sessions every "Yes" waited 2.2 to 2.8 s before the bot started.
+TURN_END_SILENCE_SECS = 1.5
+
+
+def log_session_cost(summary: dict):
+    """One log line with the total of a finished session."""
+    llm, tts, stt = summary["llm"], summary["tts"], summary["stt"]
+    logger.info(
+        "Session cost: Rs {:.4f} in {}s | LLM Rs {:.4f} ({} input / {} output tokens) | "
+        "TTS Rs {:.4f} ({} characters) | STT Rs {:.4f} ({}s sent of {}s heard)",
+        summary["total_rupees"], summary["seconds"],
+        llm["rupees"], llm["input_tokens"], llm["output_tokens"],
+        tts["rupees"], tts["characters"],
+        stt["rupees"], stt["seconds_sent"], stt["seconds_heard"],
+    )
+
+
+async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
+    """Build the voice pipeline and run it until the caller leaves."""
+    gnani_key = os.environ["GNANI_API_KEY"]
+
+    # Only sends audio while the caller speaks (speech-to-text is billed per second).
+    stt = GatedGnaniSTTService(
+        api_key=gnani_key,
+        settings=GatedGnaniSTTService.Settings(
+            model="prisma-v3.0",
+            language="indic-auto",  # detect the language of each sentence
+            language_candidates=LIKELY_LANGUAGES,
+            # English words stay in English letters. Without it, short English like
+            # "Yes, please" came back in Hindi letters and the bot answered in Hindi.
+            format="codemix",
+        ),
+    )
+    tts = GnaniTTSService(
+        api_key=gnani_key,
+        settings=GnaniTTSService.Settings(
+            model="timbre-v3.0",
+            voice=VOICE,
+            language="auto",  # speak the language the reply text is written in
+        ),
+    )
+
+    # Counts what this session costs (shown in the browser, logged at the end).
+    session = SessionCost(stt=stt)
+    tts_counter = TTSUsageCounter(session)
+
+    # Plays the cached greeting. It sits after text to speech, so the greeting
+    # is not synthesized again on every call.
+    greeting = GreetingPlayer(voice=VOICE, sample_rate=AUDIO_OUT_SAMPLE_RATE, api_key=gnani_key)
+
+    # Remembers the language of the caller's latest sentence. The graph reads it,
+    # so the AI model answers in the same language.
+    call_language = CallLanguage()
+    language_tracker = LanguageTracker(call_language)
+
+    # Sends the caller's sentence to the graph as {"input": text} and passes the
+    # reply on to text to speech.
+    graph = VoiceGraph(get_language=lambda: call_language.code, session=session)
+    graph_processor = LangchainProcessor(chain=graph, transcript_key="input")
+    # Filler lines ("Let me check our doctors.") are spoken at once as their own
+    # utterance, instead of waiting for the answer in the sentence splitter.
+    graph.speak = lambda text: graph_processor.push_frame(TTSSpeakFrame(text))
+
+    context = LLMContext()
+    user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
+        context,
+        # stop_secs: silence before the caller counts as finished. Lower answers
+        # sooner; too low cuts a caller off when they pause mid-sentence.
+        user_params=LLMUserAggregatorParams(
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECS)),
+            # Silence after the bot stopped speaking: see on_user_turn_idle below.
+            user_idle_timeout=IDLE_SECONDS,
+            user_turn_strategies=UserTurnStrategies(
+                stop=[
+                    # Like pipecat's default, but a short answer ("Yes.") ends the turn at once.
+                    ShortAnswerTurnStop(
+                        turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_END_SILENCE_SECS))
+                    )
+                ]
+            ),
+        ),
+    )
+
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            stt,
+            language_tracker,
+            user_aggregator,
+            graph_processor,
+            tts,
+            tts_counter,
+            greeting,
+            transport.output(),
+            assistant_aggregator,
+        ]
+    )
+    worker = PipelineWorker(
+        pipeline,
+        params=PipelineParams(
+            audio_out_sample_rate=AUDIO_OUT_SAMPLE_RATE,
+            enable_metrics=True,
+            enable_usage_metrics=True,
+        ),
+        idle_timeout_secs=runner_args.pipeline_idle_timeout_secs,
+    )
+    runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
+    await runner.add_workers(worker)
+
+    caller = {"id": "web-client"}  # set when the browser connects
+    cost_updates = []  # the task that sends the cost to the browser
+
+    async def send_costs():
+        """Send the session cost to the browser every second until the call ends."""
+        while True:
+            await worker.rtvi.send_server_message(session.summary())
+            await asyncio.sleep(COST_UPDATE_SECONDS)
+
+    # "Are you still there?" when the caller says nothing for IDLE_SECONDS.
+    nudges = IdleNudges()
+
+    @user_aggregator.event_handler("on_user_turn_started")
+    async def on_user_turn_started(aggregator, strategy):
+        nudges.reset()
+
+    @user_aggregator.event_handler("on_user_turn_idle")
+    async def on_user_turn_idle(aggregator):
+        if graph.busy:
+            return  # the bot is still working on an answer; the caller is not the one who is silent
+        line = nudges.next_line(call_language.code)
+        if line:
+            # Once the line is spoken, the bot stops speaking again and the silence timer restarts.
+            await worker.queue_frames([TTSSpeakFrame(line)])
+
+    @worker.rtvi.event_handler("on_client_ready")
+    async def on_client_ready(rtvi):
+        # The browser is ready to show messages, so the greeting reaches the chat.
+        logger.info("Client ready - playing the greeting")
+        if not await greeting.play():
+            # No cached audio and Gnani could not make it: speak the text normally.
+            await worker.queue_frames([TTSSpeakFrame(greeting.text)])
+        # Tell the graph the greeting was said, so the model doesn't greet again.
+        await graph.remember_greeting(caller["id"], greeting.text)
+        cost_updates.append(asyncio.create_task(send_costs()))
+
+    @transport.event_handler("on_client_connected")
+    async def on_client_connected(transport, client):
+        logger.info("Client connected")
+        # The id keeps each caller's conversation separate. The graph uses it as thread_id.
+        caller_id = getattr(client, "id", None) or getattr(client, "participant_id", None)
+        caller["id"] = str(caller_id or "web-client")
+        await session.start(caller["id"])  # the session starts when Start is clicked
+        graph_processor.set_participant_id(caller["id"])
+        # Load the tools now, while the greeting plays, so the first answer is fast.
+        asyncio.create_task(warm_up())
+
+    @transport.event_handler("on_client_disconnected")
+    async def on_client_disconnected(transport, client):
+        logger.info("Client disconnected")
+        for task in cost_updates:
+            task.cancel()
+        log_session_cost(session.summary())
+        await session.end()
+        await graph.save_record(caller["id"])  # the record of the call goes to the database once
+        await runner.cancel()
+
+    await runner.run()
+
+
+async def bot(runner_args: RunnerArguments):
+    """Entry point called by the Pipecat runner for every browser connection."""
+    transport_params = {
+        # "webrtc" is the browser connection (SmallWebRTC).
+        # The voice detector is in the user aggregator (see run_bot); TransportParams
+        # has no vad_analyzer setting in this pipecat version.
+        "webrtc": lambda: TransportParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+        ),
+    }
+    transport = await create_transport(runner_args, transport_params)
+    await run_bot(transport, runner_args)
+
+
+if __name__ == "__main__":
+    from pipecat.runner.run import main
+
+    main()

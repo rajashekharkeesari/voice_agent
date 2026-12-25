@@ -13,8 +13,38 @@
           <span class="dot" id="status-dot"></span>
           <h1>Hospital Voice Assistant</h1>
         </div>
-        <span class="status" id="status-text">Disconnected</span>
+        <div class="topbar-right">
+          <span class="status" id="status-text">Disconnected</span>
+          <button id="sessions-btn" class="btn small">Sessions</button>
+        </div>
       </header>
+
+      <!-- Cost of this session (from Start to Stop), sent by the bot every second -->
+      <section class="costs" id="costs" hidden>
+        <div class="costs-head">
+          <span id="cost-state">This session</span>
+          <span><span id="cost-time-label">Time</span> <span id="cost-time">00:00</span></span>
+          <strong id="cost-total">₹0.0000</strong>
+        </div>
+        <div class="costs-grid">
+          <div class="cost">
+            <span class="label">LLM tokens</span>
+            <span class="value" id="cost-llm-tokens">0 in · 0 out</span>
+            <span class="rupees" id="cost-llm">₹0.0000</span>
+          </div>
+          <div class="cost">
+            <span class="label">Text to speech</span>
+            <span class="value" id="cost-tts-chars">0 characters</span>
+            <span class="rupees" id="cost-tts">₹0.0000</span>
+          </div>
+          <div class="cost">
+            <span class="label">Speech to text</span>
+            <span class="value" id="cost-stt-secs">0.0 s sent</span>
+            <span class="rupees" id="cost-stt">₹0.0000</span>
+          </div>
+        </div>
+        <div class="cost-models" id="cost-models"></div>
+      </section>
 
       <main class="chat" id="chat">
         <div class="empty" id="empty-state">
@@ -22,6 +52,12 @@
           assistant's replies will appear here.
         </div>
       </main>
+
+      <!-- Saved sessions: the list, and one session's conversation with tools, latency and cost -->
+      <section class="history" id="history" hidden>
+        <div id="history-list"></div>
+        <div id="history-detail" hidden></div>
+      </section>
 
       <footer class="controls">
         <button id="connect-btn" class="btn primary">Start</button>

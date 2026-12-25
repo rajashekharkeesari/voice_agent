@@ -11,6 +11,7 @@ from backend.models.hospital_hours import HospitalHours
 from backend.models.hospital_details import HospitalService
 from backend.models.hospital_closures import HospitalClosures
 from backend.models.call_state import CallState
+from backend.models.voice_session import SessionTurn, VoiceSession
 
 __all__ = [
     "Department",
@@ -24,4 +25,6 @@ __all__ = [
     "HospitalService",
     "HospitalClosures",
     "CallState",
+    "VoiceSession",
+    "SessionTurn",
 ]

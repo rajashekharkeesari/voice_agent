@@ -1,57 +1,36 @@
-"""Appointment node (receptionist action).
+"""Appointment node: runs the book / reschedule / cancel flow."""
 
-Handles book / reschedule / cancel with a confirm-as-you-go flow, using the
-MCP tools and the call-state store. Sets handled=True so the supervisor
-conditional ends the turn after this node runs (no infinite loop).
-"""
+from loguru import logger
 
-from langchain_core.messages import HumanMessage, SystemMessage
-
-from backend.agents.receptionist_agent import build_appointment_prompt
-from backend.LLM.llm import get_llm
-from backend.mcp_client.client import load_mcp_tools_sync
-from backend.nodes.supervisor_node import (
-    _extract_text,
-    _get,
-    _thread_id_from_config,
+from backend.agents.prompts import APPOINTMENT_TOOLS, build_appointment_prompt
+from backend.nodes.agent_runner import (
+    add_turn,
+    load_directory,
+    run_turn,
+    thread_id_from_config,
 )
+from backend.nodes.call_details import collecting, from_state
+
+ERROR_REPLY = "Sorry, I could not do that. Please tell me the doctor and date again."
 
 
-def appointment_node(state, config=None):
-    user_text = _get(state, "input", "")
-    thread_id = _thread_id_from_config(config)
-    prompt = build_appointment_prompt(thread_id)
+async def appointment_node(state, config):
+    thread_id = thread_id_from_config(config)
+    with collecting() as learned:
+        directory = await load_directory()
+        # What the state says (the supervisor's routing details are in it already),
+        # plus what this turn has learned.
+        prompt = build_appointment_prompt(thread_id, {**from_state(state), **learned}, state.language, directory)
+        try:
+            reply = await run_turn(prompt, state, thread_id, tool_names=APPOINTMENT_TOOLS)
+        except Exception as error:  # noqa: BLE001 - never leave the caller in silence
+            logger.error("appointment_node failed: {}", error)
+            reply = ERROR_REPLY
 
-    try:
-        tools = load_mcp_tools_sync()
-        if tools:
-            from langgraph.prebuilt import create_react_agent
-
-            agent = create_react_agent(
-                model=get_llm(), tools=tools, prompt=prompt
-            )
-            result = agent.invoke(
-                {"messages": [HumanMessage(content=user_text)]}
-            )
-            reply = _extract_text(result)
-        else:
-            response = get_llm().invoke(
-                [
-                    SystemMessage(content=prompt),
-                    HumanMessage(content=user_text),
-                ]
-            )
-            reply = _extract_text(response)
-    except Exception as exc:  # noqa: BLE001 - degrade gracefully for voice
-        from loguru import logger
-
-        logger.error("appointment_node failed: {}", exc)
-        reply = (
-            "Sorry, I couldn't process the appointment request just now. "
-            "Could you tell me the doctor and date again?"
-        )
-
-    return {
-        "output": reply or "Could you repeat the appointment details?",
-        "handled": True,
-    }
+        reply = reply or "Could you repeat the appointment details?"
+        return {
+            "output": reply,
+            "messages_list": add_turn(state, state.input, reply),
+            "handled": True,  # tells the graph this turn is finished
+            **learned,
+        }

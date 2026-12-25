@@ -26,6 +26,10 @@ register_state_tools(mcp)
 # Run MCP server
 # --------------------------------------------------
 if __name__ == "__main__":
+    # Create or upgrade the tables first (new columns), whichever server starts first.
+    from backend.db.connection import init_db
+
+    init_db()
     mcp.run(
         transport="http",
         host="127.0.0.1",

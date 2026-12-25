@@ -1,4 +1,4 @@
-from sqlalchemy import Column,Boolean,Integer,String ,ForeignKey
+from sqlalchemy import Boolean, Column, Integer, String
 from backend.db.connection import Base
 
 class HospitalService(Base):
