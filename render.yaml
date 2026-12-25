@@ -49,9 +49,7 @@ services:
       - key: LLM_PROVIDER
         value: groq
       - key: LLM_MODEL
-        value: openai/gpt-oss-120b
-      - key: GROQ_REASONING_EFFORT
-        value: low
+        value: llama-3.3-70b-versatile
       - key: LLM_TEMPERATURE
         value: "0.3"
       - key: LLM_FALLBACK_PROVIDER

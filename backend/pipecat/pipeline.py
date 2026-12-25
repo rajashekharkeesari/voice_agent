@@ -22,13 +22,10 @@ from fastapi import Header, HTTPException
 from loguru import logger
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
-from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
@@ -50,7 +47,6 @@ from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
 from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
 from backend.pipecat.speech_gate import GatedGnaniSTTService
-from backend.pipecat.turn_end import ShortAnswerTurnStop
 from backend.services.session_log_service import SessionLogService
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
@@ -104,11 +100,6 @@ VAD_STOP_SECS = 0.5
 VAD_START_SECS = 0.1
 VAD_CONFIDENCE = 0.5
 VAD_MIN_VOLUME = 0.3
-# The end-of-turn model (Smart Turn) decides if the caller has finished. When it thinks a
-# sentence is unfinished, it waits this long in silence before ending the turn anyway.
-# Pipecat's default is 3 s, and Smart Turn often thinks a one-word "Yes." is unfinished:
-# in the recorded sessions every "Yes" waited 2.2 to 2.8 s before the bot started.
-TURN_END_SILENCE_SECS = 1.5
 
 
 def log_session_cost(summary: dict):
@@ -186,14 +177,6 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             ),
             # Silence after the bot stopped speaking: see on_user_turn_idle below.
             user_idle_timeout=IDLE_SECONDS,
-            user_turn_strategies=UserTurnStrategies(
-                stop=[
-                    # Like pipecat's default, but a short answer ("Yes.") ends the turn at once.
-                    ShortAnswerTurnStop(
-                        turn_analyzer=LocalSmartTurnAnalyzerV3(params=SmartTurnParams(stop_secs=TURN_END_SILENCE_SECS))
-                    )
-                ]
-            ),
         ),
     )
 
