@@ -27,7 +27,8 @@ from pipecat.processors.frame_processor import FrameDirection
 from pipecat_gnani import GnaniSTTService
 
 PRE_ROLL_SECS = 0.6  # the voice detector reports speech about 0.2 s late
-TAIL_SECS = 0.7
+# Tested: 0.3 s is too short and 0.7 s can leave Gnani waiting to finalize; 1.0 s is reliable.
+TAIL_SECS = 1.0
 NO_VOICE_DETECTOR_SECONDS = 30.0  # see GatedGnaniSTTService
 # A pause shorter than this is inside one sentence ("My number is ... 9392..."),
 # so speaking again does not start a new sentence for the latency.

@@ -99,6 +99,11 @@ AUDIO_OUT_SAMPLE_RATE = 24000  # the bot's audio; the cached greeting uses the s
 COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
 # Seconds of silence before the voice detector says the caller stopped speaking.
 VAD_STOP_SECS = 0.5
+# Lowered from defaults (0.7 confidence / 0.6 min_volume / 0.2 start_secs) so softer
+# mobile and laptop mics are detected reliably and speech starts sooner.
+VAD_START_SECS = 0.1
+VAD_CONFIDENCE = 0.5
+VAD_MIN_VOLUME = 0.3
 # The end-of-turn model (Smart Turn) decides if the caller has finished. When it thinks a
 # sentence is unfinished, it waits this long in silence before ending the turn anyway.
 # Pipecat's default is 3 s, and Smart Turn often thinks a one-word "Yes." is unfinished:
@@ -171,7 +176,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         # stop_secs: silence before the caller counts as finished. Lower answers
         # sooner; too low cuts a caller off when they pause mid-sentence.
         user_params=LLMUserAggregatorParams(
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=VAD_STOP_SECS)),
+            vad_analyzer=SileroVADAnalyzer(
+                params=VADParams(
+                    confidence=VAD_CONFIDENCE,
+                    start_secs=VAD_START_SECS,
+                    stop_secs=VAD_STOP_SECS,
+                    min_volume=VAD_MIN_VOLUME,
+                )
+            ),
             # Silence after the bot stopped speaking: see on_user_turn_idle below.
             user_idle_timeout=IDLE_SECONDS,
             user_turn_strategies=UserTurnStrategies(
@@ -274,10 +286,11 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 async def bot(runner_args: RunnerArguments):
     """Entry point called by the Pipecat runner for every browser connection."""
     transport_params = {
+        # The voice detector runs once in the user aggregator (see run_bot); adding a
+        # second SileroVADAnalyzer here wastes CPU and memory on small containers.
         "daily": lambda: DailyParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
-            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=0.5)),
         ),
         # "webrtc" is the browser connection (SmallWebRTC).
         # The voice detector is in the user aggregator (see run_bot); TransportParams
