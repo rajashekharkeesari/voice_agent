@@ -46,7 +46,7 @@ from backend.pipecat.greeting import GREETING_TEXT, GreetingPlayer, load_greetin
 from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
 from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
-from backend.pipecat.speech_gate import GatedGnaniSTTService
+from backend.pipecat.speech_gate import GatedGnaniSTTService, build_deepgram_stt
 from backend.services.session_log_service import SessionLogService
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
@@ -129,19 +129,30 @@ def log_session_cost(summary: dict):
 async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     """Build the voice pipeline and run it until the caller leaves."""
     gnani_key = os.environ["GNANI_API_KEY"]
+    deepgram_key = os.getenv("DEEPGRAM_API_KEY", "").strip()
+    stt_provider = os.getenv("STT_PROVIDER", "deepgram" if deepgram_key else "gnani").strip().lower()
 
-    # Only sends audio while the caller speaks (speech-to-text is billed per second).
-    stt = GatedGnaniSTTService(
-        api_key=gnani_key,
-        settings=GatedGnaniSTTService.Settings(
-            model="prisma-v3.0",
-            language="indic-auto",  # detect the language of each sentence
-            language_candidates=LIKELY_LANGUAGES,
-            # English words stay in English letters. Without it, short English like
-            # "Yes, please" came back in Hindi letters and the bot answered in Hindi.
-            format="codemix",
-        ),
-    )
+    if stt_provider == "deepgram" and deepgram_key:
+        logger.info("Using Deepgram STT ({})", os.getenv("DEEPGRAM_MODEL", "nova-3"))
+        stt = build_deepgram_stt(
+            api_key=deepgram_key,
+            model=os.getenv("DEEPGRAM_MODEL", "nova-3"),
+            language=os.getenv("DEEPGRAM_LANGUAGE", "multi"),
+            endpointing_ms=int(os.getenv("DEEPGRAM_ENDPOINTING_MS", "250")),
+        )
+    else:
+        # Only sends audio while the caller speaks (speech-to-text is billed per second).
+        stt = GatedGnaniSTTService(
+            api_key=gnani_key,
+            settings=GatedGnaniSTTService.Settings(
+                model="prisma-v3.0",
+                language="indic-auto",  # detect the language of each sentence
+                language_candidates=LIKELY_LANGUAGES,
+                # English words stay in English letters. Without it, short English like
+                # "Yes, please" came back in Hindi letters and the bot answered in Hindi.
+                format="codemix",
+            ),
+        )
     tts = GnaniTTSService(
         api_key=gnani_key,
         settings=GnaniTTSService.Settings(

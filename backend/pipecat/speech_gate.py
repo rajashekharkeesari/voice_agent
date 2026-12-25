@@ -179,3 +179,52 @@ class GatedGnaniSTTService(GnaniSTTService):
                 self.seconds_heard,
                 100 * (1 - self.seconds_sent / self.seconds_heard),
             )
+
+
+def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "multi", endpointing_ms: int = 250):
+    """Deepgram streaming STT with the same latency/usage attributes as GatedGnaniSTTService."""
+    from deepgram import LiveOptions
+    from pipecat.services.deepgram.stt import DeepgramSTTService
+
+    class TrackedDeepgramSTTService(DeepgramSTTService):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.seconds_heard = 0.0
+            self.seconds_sent = 0.0
+            self.last_speech_end = None
+            self.last_transcript_at = None
+            self.sentence_start = None
+            self.transcript_characters = 0
+
+        async def process_frame(self, frame, direction):
+            if isinstance(frame, VADUserStartedSpeakingFrame):
+                now = time.perf_counter()
+                long_pause = self.last_speech_end is not None and now - self.last_speech_end > SAME_SENTENCE_PAUSE_SECS
+                if self.sentence_start is None or long_pause:
+                    self.sentence_start = now - (getattr(frame, "start_secs", 0) or 0)
+            elif isinstance(frame, VADUserStoppedSpeakingFrame):
+                self.last_speech_end = time.perf_counter() - (getattr(frame, "stop_secs", 0) or 0)
+            await super().process_frame(frame, direction)
+
+        async def push_frame(self, frame, direction=FrameDirection.DOWNSTREAM):
+            if isinstance(frame, TranscriptionFrame):
+                self.last_transcript_at = time.perf_counter()
+                self.transcript_characters += len(frame.text or "")
+            await super().push_frame(frame, direction)
+
+        async def process_audio_frame(self, frame, direction):
+            seconds = audio_seconds(frame)
+            self.seconds_heard += seconds
+            self.seconds_sent += seconds
+            await super().process_audio_frame(frame, direction)
+
+    return TrackedDeepgramSTTService(
+        api_key=api_key,
+        live_options=LiveOptions(
+            model=model,
+            language=language,
+            smart_format=True,
+            interim_results=True,
+            endpointing=endpointing_ms,
+        ),
+    )

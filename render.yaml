@@ -16,6 +16,8 @@ services:
       # --- Secrets (entered in the Render dashboard) ---
       - key: GNANI_API_KEY
         sync: false
+      - key: DEEPGRAM_API_KEY  # optional: faster streaming STT (Nova-3)
+        sync: false
       - key: GROQ_API_KEY  # primary model
         sync: false
       - key: GEMINI_API_KEY  # fallback model
