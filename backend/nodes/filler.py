@@ -75,13 +75,13 @@ LINES = {
 }
 
 # Said when the bot has said nothing THINKING_SECONDS after the caller's sentence reached it.
-# The model often needs 4-9 s before its first word, and a tool line only comes with a tool.
+# Lowered to 0.8 s so the caller hears a quick acknowledgement on slower turns.
 # THINKING_LINE_SECONDS=0 turns it off.
-THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "1.5"))
+THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "0.8"))
 THINKING_LINES = {
-    "en-IN": ["One moment.", "Just a second.", "Okay, one moment."],
-    "hi-IN": ["एक पल।", "एक सेकंड।"],
-    "te-IN": ["ఒక్క క్షణం.", "ఒక్క నిమిషం."],
+    "en-IN": ["One moment.", "Just a second.", "Sure, one moment.", "Let me check."],
+    "hi-IN": ["एक पल।", "एक सेकंड।", "जी, देख रही हूँ।"],
+    "te-IN": ["ఒక్క క్షణం.", "ఒక్క నిమిషం.", "సరే, చూస్తున్నాను."],
 }
 
 
