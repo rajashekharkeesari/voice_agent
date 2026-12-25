@@ -1,4 +1,4 @@
-﻿# Backend
+# Backend
 
 The voice bot, the AI agent and the hospital tools.
 
