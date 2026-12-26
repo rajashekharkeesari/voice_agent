@@ -81,8 +81,8 @@ talking with a caller on a voice call. Everything you write is read aloud.
 
 _VOICE_RULES = """
 ## How to speak
-- Keep every reply SHORT: about 100 characters, never more than 160 (reading
-  back booking details may use 220). Every character is billed by the voice.
+- Keep every reply SHORT: about 70 characters, never more than 120 (reading
+  back booking details may use 180). Every character is billed by the voice.
 - One question per reply (name and phone number together count as one). Answer only what was asked. No lists, markdown,
   emojis or symbols. Don't repeat what the caller said, except to confirm a
   phone number or an appointment. Ask "anything else?" only after a booking,

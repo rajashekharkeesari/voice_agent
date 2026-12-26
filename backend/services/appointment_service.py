@@ -21,15 +21,14 @@ class AppointmentService:
         self.appointment_repository = AppointmentRepository(session)
         self.availability_repository = DoctorAvailabilityRepository(session)
 
-    def slot_problem(self, doctor_id, appointment_date, slot_id, exclude_appointment_id=None):
+    def slot_problem(self, doctor_id, appointment_date, slot_id, exclude_appointment_id=None, slot=None):
         """Why this slot can't be used for this doctor and date, or None if it can.
 
         One of: "slot_not_found", "wrong_doctor", "wrong_date", "slot_taken".
-        Checking doctor and date matters: the model sometimes passes a slot id
-        from another doctor or another day, and that slot would be marked as
-        occupied while the appointment is written for someone else's time.
+        Pass an already-fetched `slot` to avoid an extra DB round-trip.
         """
-        slot = self.availability_repository.get_slot_by_id(slot_id)
+        if slot is None:
+            slot = self.availability_repository.get_slot_by_id(slot_id)
         if slot is None:
             return "slot_not_found"
         if slot.doctor_id != doctor_id:
@@ -54,10 +53,10 @@ class AppointmentService:
         The appointment gets the slot's own date and start time. Returns the
         Appointment, or None if the slot can't be used (see slot_problem).
         """
-        if self.slot_problem(doctor_id, appointment_date, slot_id) is not None:
+        slot = self.availability_repository.get_slot_by_id(slot_id)
+        if self.slot_problem(doctor_id, appointment_date, slot_id, slot=slot) is not None:
             return None
 
-        slot = self.availability_repository.get_slot_by_id(slot_id)
         if self.availability_repository.book_slot(slot_id) is None:
             return None  # someone booked it a moment ago
 
@@ -116,10 +115,10 @@ class AppointmentService:
         if appointment is None:
             return {"ok": False, "reason": "not_found"}
 
+        new_slot = self.availability_repository.get_slot_by_id(new_slot_id)
         if new_appointment_date is None:
             # No date given: the day of the chosen slot (or the old date if there is no such slot).
-            chosen = self.availability_repository.get_slot_by_id(new_slot_id)
-            target_date = _slot_start(chosen) if chosen is not None else appointment.appointment_date
+            target_date = _slot_start(new_slot) if new_slot is not None else appointment.appointment_date
         elif isinstance(new_appointment_date, datetime):
             target_date = new_appointment_date
         else:
@@ -127,7 +126,11 @@ class AppointmentService:
 
         # The new slot must be this doctor's, on the target date, and free.
         problem = self.slot_problem(
-            appointment.doctor_id, target_date, new_slot_id, exclude_appointment_id=appointment_id
+            appointment.doctor_id,
+            target_date,
+            new_slot_id,
+            exclude_appointment_id=appointment_id,
+            slot=new_slot,
         )
         if problem is not None:
             return {"ok": False, "reason": RESCHEDULE_REASONS.get(problem, problem)}
@@ -139,7 +142,6 @@ class AppointmentService:
         if old_slot_id is not None and old_slot_id != new_slot_id and appointment.status != "Cancelled":
             self.availability_repository.release_slot(old_slot_id)
 
-        new_slot = self.availability_repository.get_slot_by_id(new_slot_id)
         updated = self.appointment_repository.update(
             appointment,
             slot_id=new_slot_id,

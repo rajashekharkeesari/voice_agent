@@ -11,8 +11,10 @@ middle of a phrase ("my name is", "book with"), the turn ends at once.
 """
 from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
 
-# A short answer is at most this many words.
+# A short answer is at most this many words; a complete question up to QUESTION_MAX_WORDS.
 SHORT_ANSWER_MAX_WORDS = 3
+QUESTION_MAX_WORDS = 6
+QUESTION_STARTERS = {"how", "what", "when", "where", "who", "which", "is", "are", "can", "do", "does"}
 # A sentence ending in one of these words is not finished ("My name is", "I want to").
 DANGLING_WORDS = {
     "a", "an", "the", "is", "am", "are", "my", "to", "with", "for", "and", "or", "of", "at", "on", "in",
@@ -23,10 +25,16 @@ _PUNCTUATION = ".,!?।॥;:\"'"
 
 
 def is_short_answer(text: str) -> bool:
-    """True for "Yes.", "Twelve.", "Cardiology.", "Kesari Rajasekhar"; False for "My name is"."""
-    words = [word.strip(_PUNCTUATION).lower() for word in (text or "").split()]
+    """True for short finished answers ('Yes.', 'Cardiology.') and complete short questions
+    ('How many departments?'), False for unfinished fragments ('My name is')."""
+    raw = (text or "").strip()
+    words = [word.strip(_PUNCTUATION).lower() for word in raw.split()]
     words = [word for word in words if word]
-    return 0 < len(words) <= SHORT_ANSWER_MAX_WORDS and words[-1] not in DANGLING_WORDS
+    if not words or words[-1] in DANGLING_WORDS:
+        return False
+    if len(words) <= SHORT_ANSWER_MAX_WORDS:
+        return True
+    return len(words) <= QUESTION_MAX_WORDS and (raw.endswith("?") or words[0] in QUESTION_STARTERS)
 
 
 class ShortAnswerTurnStop(TurnAnalyzerUserTurnStopStrategy):

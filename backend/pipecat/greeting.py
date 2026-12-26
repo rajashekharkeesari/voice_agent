@@ -24,6 +24,21 @@ from pipecat.processors.frame_processor import FrameProcessor
 from backend.agents.prompts import ASSISTANT_NAME, HOSPITAL_NAME
 
 GREETING_TEXT = f"Hello, I'm {ASSISTANT_NAME} from {HOSPITAL_NAME}. How can I help you today?"
+# Common short English filler lines pre-cached as PCM so they play in 0 ms and cost ₹0 TTS per call.
+CACHED_FILLER_TEXTS = (
+    "Checking your record.",
+    "Looking you up now.",
+    "Let me find your details.",
+    "Checking your appointments.",
+    "Let me see what's free.",
+    "Checking the doctor's times.",
+    "Looking at the schedule.",
+    "Booking it now.",
+    "Reserving that slot.",
+    "Confirming your booking.",
+    "Changing it now.",
+    "Cancelling it now.",
+)
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
 CHUNK_SECONDS = 0.1  # send the audio in small pieces, so an interruption stops it quickly
 
@@ -63,11 +78,26 @@ def load_greeting_audio(text: str, voice: str, sample_rate: int, api_key: str) -
     return audio
 
 
+def load_cached_audio_only(text: str, voice: str, sample_rate: int) -> bytes | None:
+    """Return cached PCM bytes if already saved on disk, without making a TTS request."""
+    path = cache_file(text, voice, sample_rate)
+    return path.read_bytes() if path.exists() else None
+
+
+def warm_filler_cache(voice: str, sample_rate: int, api_key: str):
+    """Synthesize common English fillers once and store them in CACHE_DIR."""
+    for text in CACHED_FILLER_TEXTS:
+        try:
+            load_greeting_audio(text, voice, sample_rate, api_key)
+        except Exception as error:  # noqa: BLE001 - best-effort cache warm-up
+            logger.warning("Could not cache filler {!r} ({}).", text, error)
+
+
 class GreetingPlayer(FrameProcessor):
-    """Plays the cached greeting. Put it right after text to speech.
+    """Plays the cached greeting (and any pre-cached filler). Put it right after text to speech.
 
     Its frames then go only to the audio output (and the chat), never through
-    text to speech, so the greeting is not synthesized again.
+    text to speech, so cached lines are not synthesized again.
     """
 
     def __init__(self, *, voice: str, sample_rate: int, api_key: str, text: str = GREETING_TEXT):
@@ -83,6 +113,23 @@ class GreetingPlayer(FrameProcessor):
         await super().process_frame(frame, direction)
         await self.push_frame(frame, direction)
 
+    async def _play_pcm(self, text: str, audio: bytes):
+        chunk_bytes = int(self._sample_rate * CHUNK_SECONDS) * 2  # 16-bit mono
+        await self.push_frame(TTSStartedFrame())
+        await self.push_frame(TTSTextFrame(text=text, aggregated_by="sentence"))  # shown in the chat
+        for start in range(0, len(audio), chunk_bytes):
+            piece = audio[start : start + chunk_bytes]
+            await self.push_frame(TTSAudioRawFrame(audio=piece, sample_rate=self._sample_rate, num_channels=1))
+        await self.push_frame(TTSStoppedFrame())
+
+    async def play_cached(self, text: str) -> bool:
+        """Play text immediately if it is already in the local PCM cache. Returns False otherwise."""
+        audio = load_cached_audio_only(text, self._voice, self._sample_rate)
+        if audio is None:
+            return False
+        await self._play_pcm(text, audio)
+        return True
+
     async def play(self) -> bool:
         """Play the greeting. Returns False if the audio could not be loaded."""
         try:
@@ -93,11 +140,5 @@ class GreetingPlayer(FrameProcessor):
             logger.warning("Could not load the greeting audio ({}).", error)
             return False
 
-        chunk_bytes = int(self._sample_rate * CHUNK_SECONDS) * 2  # 16-bit mono
-        await self.push_frame(TTSStartedFrame())
-        await self.push_frame(TTSTextFrame(text=self.text, aggregated_by="sentence"))  # shown in the chat
-        for start in range(0, len(audio), chunk_bytes):
-            piece = audio[start : start + chunk_bytes]
-            await self.push_frame(TTSAudioRawFrame(audio=piece, sample_rate=self._sample_rate, num_channels=1))
-        await self.push_frame(TTSStoppedFrame())
+        await self._play_pcm(self.text, audio)
         return True

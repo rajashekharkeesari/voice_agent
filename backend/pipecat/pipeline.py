@@ -50,7 +50,12 @@ from backend.db.connection import get_session, init_db
 from backend.Graph.workflow import VoiceGraph
 from backend.nodes.agent_runner import warm_up
 from backend.pipecat.call_control import CallLifecycleMonitor
-from backend.pipecat.greeting import GREETING_TEXT, GreetingPlayer, load_greeting_audio
+from backend.pipecat.greeting import (
+    GREETING_TEXT,
+    GreetingPlayer,
+    load_greeting_audio,
+    warm_filler_cache,
+)
 from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
 from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
@@ -71,6 +76,9 @@ async def _startup_warm_up():
     if gnani_key:
         asyncio.create_task(
             asyncio.to_thread(load_greeting_audio, GREETING_TEXT, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
+        )
+        asyncio.create_task(
+            asyncio.to_thread(warm_filler_cache, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
         )
 
 
@@ -211,9 +219,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     # reply on to text to speech.
     graph = VoiceGraph(get_language=lambda: call_language.code, session=session)
     graph_processor = LangchainProcessor(chain=graph, transcript_key="input")
-    # Filler lines ("Let me check our doctors.") are spoken at once as their own
-    # utterance, instead of waiting for the answer in the sentence splitter.
-    graph.speak = lambda text: graph_processor.push_frame(TTSSpeakFrame(text))
+    # Filler lines ("Let me see what's free.") play from the local PCM cache at 0 ms / ₹0 when
+    # cached, otherwise they are spoken at once as their own utterance.
+    async def speak_filler(text: str):
+        if await greeting.play_cached(text):
+            return
+        await graph_processor.push_frame(TTSSpeakFrame(text))
+
+    graph.speak = speak_filler
 
     context = LLMContext()
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
