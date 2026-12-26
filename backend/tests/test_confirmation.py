@@ -363,9 +363,10 @@ def test_a_model_that_skips_the_tool_after_a_yes_is_asked_once_more(monkeypatch,
             AIMessage(content="It is booked for Thursday at nine."),
         ],
     )
+    expected = confirmation.ACTION_DONE_REPLIES["book_appointment"]["en-IN"]
     assert booked == [366]  # the booking really happened, once
-    assert "".join(spoken).strip() == "It is booked for Thursday at nine."  # the false first claim was never said
-    assert reply == "It is booked for Thursday at nine."
+    assert "".join(spoken).strip() == expected  # deterministic reply, no 2nd LLM call
+    assert reply == expected
 
 
 def test_a_model_that_never_calls_the_tool_ends_with_an_honest_question(monkeypatch, thread):
@@ -436,7 +437,7 @@ def test_a_claim_without_the_tool_is_retried_whatever_the_caller_said(monkeypatc
         [AIMessage(content="It has been booked."), call_the_tool(), AIMessage(content="Booked for Thursday at nine.")],
         caller_text="Go for it, mate",
     )
-    assert booked == [366] and reply == "Booked for Thursday at nine."
+    assert booked == [366] and reply == confirmation.ACTION_DONE_REPLIES["book_appointment"]["en-IN"]
 
 
 def test_a_model_that_says_nothing_after_a_yes_is_asked_once_more(monkeypatch, thread):
@@ -446,7 +447,7 @@ def test_a_model_that_says_nothing_after_a_yes_is_asked_once_more(monkeypatch, t
     booked, spoken, reply = run_a_confirming_turn(
         monkeypatch, thread, [AIMessage(content=""), call_the_tool(), AIMessage(content="It is booked for Thursday at nine.")]
     )
-    assert booked == [366] and reply == "It is booked for Thursday at nine."
+    assert booked == [366] and reply == confirmation.ACTION_DONE_REPLIES["book_appointment"]["en-IN"]
 
 
 def test_a_model_that_stays_silent_after_a_yes_ends_with_an_honest_question(monkeypatch, thread):
@@ -471,8 +472,9 @@ def test_a_model_that_calls_the_tool_at_once_is_not_asked_again(monkeypatch, thr
     booked, spoken, reply = run_a_confirming_turn(
         monkeypatch, thread, [call_the_tool(), AIMessage(content="Your appointment is booked for Thursday at nine.")]
     )
+    expected = confirmation.ACTION_DONE_REPLIES["book_appointment"]["en-IN"]
     assert booked == [366]
-    assert "".join(spoken).strip() == "Your appointment is booked for Thursday at nine."
+    assert "".join(spoken).strip() == expected
 
 
 # ---------------------------------------------------------------------------

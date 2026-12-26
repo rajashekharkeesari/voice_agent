@@ -445,6 +445,15 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
                 sentences.add(chunk_text(msg.content))
             elif isinstance(msg, ToolMessage) and question_watch.asked:
                 break  # the caller was asked something: the turn ends here (no extra model request)
+            elif (
+                isinstance(msg, ToolMessage)
+                and confirmations.action_executed
+                and confirmations.last_action[1]
+                and not any(word in (state.input or "").lower() for word in ("both", "all", " and "))
+            ):
+                # Single book/reschedule/cancel succeeded: skip the 2nd LLM call (~1.5-2.0 s and
+                # ~3,500 input tokens) and speak the deterministic confirmation from action_reply().
+                break
         sentences.finish()
         return sentences
 
