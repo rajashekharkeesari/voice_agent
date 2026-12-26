@@ -1,4 +1,4 @@
-﻿from backend.models.departments import Department
+from backend.models.departments import Department
 from backend.models.doctor_slot import DoctorSlot
 from backend.models.doctors import Doctor
 
