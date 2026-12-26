@@ -17,8 +17,9 @@ RUN pip install -r backend/requirements.txt
 COPY backend backend
 COPY start.sh start.sh
 
-# Run as a normal user. It owns /app, so the greeting audio cache can be written.
-RUN useradd --create-home --uid 10001 app \
+# Run as a normal user. It owns /app (including cache/data dirs), so volumes inherit app ownership.
+RUN mkdir -p /app/backend/pipecat/cache /app/data \
+    && useradd --create-home --uid 10001 app \
     && chmod +x start.sh \
     && chown -R app:app /app
 USER app

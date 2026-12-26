@@ -236,6 +236,7 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
 
     return TrackedDeepgramSTTService(
         api_key=api_key,
+        ttfs_p99_latency=0.8,
         settings=DeepgramSTTService.Settings(
             model=model,
             language=language,

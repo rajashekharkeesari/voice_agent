@@ -84,6 +84,19 @@ def load_cached_audio_only(text: str, voice: str, sample_rate: int) -> bytes | N
     return path.read_bytes() if path.exists() else None
 
 
+def warm_audio_cache(greeting_text: str, voice: str, sample_rate: int, api_key: str):
+    """Synthesize the greeting and common English fillers sequentially (Gnani allows 1 active request)."""
+    try:
+        load_greeting_audio(greeting_text, voice, sample_rate, api_key)
+    except Exception as error:  # noqa: BLE001 - best-effort cache warm-up
+        logger.warning("Could not cache greeting ({}).", error)
+    for text in CACHED_FILLER_TEXTS:
+        try:
+            load_greeting_audio(text, voice, sample_rate, api_key)
+        except Exception as error:  # noqa: BLE001 - best-effort cache warm-up
+            logger.warning("Could not cache filler {!r} ({}).", text, error)
+
+
 def warm_filler_cache(voice: str, sample_rate: int, api_key: str):
     """Synthesize common English fillers once and store them in CACHE_DIR."""
     for text in CACHED_FILLER_TEXTS:

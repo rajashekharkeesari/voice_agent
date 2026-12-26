@@ -53,8 +53,7 @@ from backend.pipecat.call_control import CallLifecycleMonitor
 from backend.pipecat.greeting import (
     GREETING_TEXT,
     GreetingPlayer,
-    load_greeting_audio,
-    warm_filler_cache,
+    warm_audio_cache,
 )
 from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
@@ -75,10 +74,7 @@ async def _startup_warm_up():
     gnani_key = os.getenv("GNANI_API_KEY", "")
     if gnani_key:
         asyncio.create_task(
-            asyncio.to_thread(load_greeting_audio, GREETING_TEXT, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
-        )
-        asyncio.create_task(
-            asyncio.to_thread(warm_filler_cache, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
+            asyncio.to_thread(warm_audio_cache, GREETING_TEXT, VOICE, AUDIO_OUT_SAMPLE_RATE, gnani_key)
         )
 
 
