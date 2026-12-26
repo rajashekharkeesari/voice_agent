@@ -96,6 +96,9 @@ class VoiceGraph(Runnable):
         # True while a reply is being made. The caller is not "silent" then: the bot is the one
         # who is slow (see idle_nudge.py).
         self.busy = False
+        # Optional callback invoked when the caller says goodbye (used by pipeline to hang up
+        # after the bot finishes speaking its farewell reply).
+        self.on_farewell = None
         # The bot's last reply and its language: a name said after "What is your
         # name?" must not switch the language (see reply_language).
         self._language = None
@@ -145,6 +148,8 @@ class VoiceGraph(Runnable):
         lines = asyncio.Queue()
         speaker, token = filler.start_turn(lambda text: lines.put_nowait(("filler", text)))
         skip_filler = filler.should_skip_filler(user_text)
+        if self.on_farewell and filler.is_farewell(user_text):
+            self.on_farewell()
         # A "yes" whose tool is certain gets its line now, not after the model decides (1-5 s).
         # Not while a talked-over turn is still running: the history it reads is not complete yet.
         early_decision = None

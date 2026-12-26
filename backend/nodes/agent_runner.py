@@ -44,7 +44,9 @@ from backend.pipecat.session_cost import llm_callbacks, record_tool
 token_sink: ContextVar[Callable[[str], None] | None] = ContextVar("token_sink", default=None)
 
 # How many past messages (user + assistant) the model sees on each turn.
-MAX_HISTORY_MESSAGES = 10
+# Structured call facts are already injected in the live prompt, so 6 (3 turns) keeps
+# conversational context while cutting prompt tokens on longer calls.
+MAX_HISTORY_MESSAGES = 6
 
 # The live part of the prompt is sent as a message; this tells the model it is
 # information from the system, not something the caller said.

@@ -24,7 +24,7 @@ from loguru import logger
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import EndFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -49,6 +49,7 @@ from pipecat_gnani import GnaniTTSService
 from backend.db.connection import get_session, init_db
 from backend.Graph.workflow import VoiceGraph
 from backend.nodes.agent_runner import warm_up
+from backend.pipecat.call_control import CallLifecycleMonitor
 from backend.pipecat.greeting import GREETING_TEXT, GreetingPlayer, load_greeting_audio
 from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
@@ -239,6 +240,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         ),
     )
 
+    # Tracks bot speaking state (prevents idle nudges while speaking) and hangs up after "bye".
+    call_monitor = CallLifecycleMonitor()
+    graph.on_farewell = call_monitor.request_hangup_after_reply
+
     pipeline = Pipeline(
         [
             transport.input(),
@@ -250,6 +255,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             tts_counter,
             greeting,
             transport.output(),
+            call_monitor,
             assistant_aggregator,
         ]
     )
@@ -281,10 +287,17 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     async def on_user_turn_started(aggregator, strategy):
         nudges.reset()
 
+    async def hang_up_after_goodbye():
+        logger.info("Caller said goodbye — ending call after farewell reply")
+        await asyncio.sleep(0.4)  # let the tail of the goodbye audio finish playing
+        await worker.queue_frames([EndFrame()])
+
+    call_monitor._on_hangup = hang_up_after_goodbye
+
     @user_aggregator.event_handler("on_user_turn_idle")
     async def on_user_turn_idle(aggregator):
-        if graph.busy:
-            return  # the bot is still working on an answer; the caller is not the one who is silent
+        if graph.busy or call_monitor.bot_speaking:
+            return  # the bot is still thinking or speaking; the caller is not silent
         line = nudges.next_line(call_language.code)
         if line:
             # Once the line is spoken, the bot stops speaking again and the silence timer restarts.

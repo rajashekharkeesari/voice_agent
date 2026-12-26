@@ -89,13 +89,28 @@ def thinking_line(language: str) -> str:
     return _pick(THINKING_LINES.get(language, THINKING_LINES["en-IN"]))
 
 
-# Short social turns (farewells, thanks, bare greetings) never need "One moment." or a tool filler.
-_SKIP_FILLER_PHRASES = (
+# Farewells that should end the call after the bot finishes saying goodbye.
+_FAREWELL_PHRASES = (
     "bye",
     "goodbye",
     "good bye",
+    "bye bye",
     "see you",
     "take care",
+    "ok bye",
+    "okay bye",
+    "thanks bye",
+    "thank you bye",
+    "that's all bye",
+    "अलविदा",
+    "बाय",
+    "బై",
+    "బాయ్",
+    "ఉండండి",
+)
+
+# Short social turns (farewells, thanks, bare greetings) never need "One moment." or a tool filler.
+_SKIP_FILLER_PHRASES = _FAREWELL_PHRASES + (
     "have a good day",
     "have a nice day",
     "thank you",
@@ -104,8 +119,6 @@ _SKIP_FILLER_PHRASES = (
     "thats all",
     "nothing else",
     "no thanks",
-    "ok bye",
-    "okay bye",
     "hello",
     "hi",
     "hey",
@@ -113,26 +126,40 @@ _SKIP_FILLER_PHRASES = (
     "नमस्ते",
     "धन्यवाद",
     "शुक्रिया",
-    "अलविदा",
-    "बाय",
     "నమస్కారం",
     "ధన్యవాదాలు",
-    "బై",
-    "బాయ్",
-    "ఉండండి",
 )
-
 
 _ACTION_HINTS = ("book", "cancel", "reschedul", "move", "appointment", "doctor", "slot", "time", "date", "बुक", "रद्द", "బుక్", "రద్దు")
 
 
-def should_skip_filler(user_text: str) -> bool:
-    """True for brief farewells, thanks, or greetings where saying 'One moment.' sounds unnatural."""
+def _clean_short_phrase(user_text: str) -> str:
     cleaned = re.sub(r"[.,!?।॥;:\"'’]+", " ", (user_text or "").lower())
     cleaned = " ".join(cleaned.split())
     if not cleaned or len(cleaned.split()) > 6:
-        return False
+        return ""
     if any(hint in cleaned for hint in _ACTION_HINTS):
+        return ""
+    return cleaned
+
+
+def is_farewell(user_text: str) -> bool:
+    """True when the caller is ending the call (e.g. 'bye', 'goodbye', 'ok bye')."""
+    cleaned = _clean_short_phrase(user_text)
+    if not cleaned:
+        return False
+    return any(
+        cleaned == phrase
+        or cleaned.startswith(phrase + " ")
+        or cleaned.endswith(" " + phrase)
+        for phrase in _FAREWELL_PHRASES
+    )
+
+
+def should_skip_filler(user_text: str) -> bool:
+    """True for brief farewells, thanks, or greetings where saying 'One moment.' sounds unnatural."""
+    cleaned = _clean_short_phrase(user_text)
+    if not cleaned:
         return False
     return any(
         cleaned == phrase
@@ -253,11 +280,12 @@ def _get_decision_client():
 
 
 async def predict_early_line(user_text: str, language: str, last_bot_reply: str = "") -> str:
-    """Fast Gemini decision call to predict if a tool is about to run and pick its filler.
+    """Optional Gemini decision call to predict if a tool is about to run and pick its filler.
 
-    Runs in parallel with the main agent turn so it adds zero latency to the response.
+    Off by default because it adds an extra LLM API call and token cost on every non-'yes' turn
+    (and lazy client init stalls the first turn). Set GEMINI_EARLY_DECISION=on to enable.
     """
-    if os.getenv("GEMINI_EARLY_DECISION", "on").strip().lower() == "off":
+    if os.getenv("GEMINI_EARLY_DECISION", "off").strip().lower() != "on":
         return ""
     client = _get_decision_client()
     if client is None or not (user_text or "").strip():

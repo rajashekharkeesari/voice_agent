@@ -202,6 +202,11 @@ const pcClient = new PipecatClient({
       micBtn.disabled = false;
     },
     onDisconnected: () => {
+      connected = false;
+      connectBtn.textContent = "Start";
+      connectBtn.classList.add("primary");
+      connectBtn.classList.remove("danger");
+      connectBtn.disabled = false;
       setStatus("idle", "Disconnected");
       endCostPanel(); // keep the last numbers as the session total
       micBtn.disabled = true;
