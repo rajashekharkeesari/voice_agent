@@ -89,6 +89,59 @@ def thinking_line(language: str) -> str:
     return _pick(THINKING_LINES.get(language, THINKING_LINES["en-IN"]))
 
 
+# Short social turns (farewells, thanks, bare greetings) never need "One moment." or a tool filler.
+_SKIP_FILLER_PHRASES = (
+    "bye",
+    "goodbye",
+    "good bye",
+    "see you",
+    "take care",
+    "have a good day",
+    "have a nice day",
+    "thank you",
+    "thanks",
+    "that's all",
+    "thats all",
+    "nothing else",
+    "no thanks",
+    "ok bye",
+    "okay bye",
+    "hello",
+    "hi",
+    "hey",
+    "namaste",
+    "नमस्ते",
+    "धन्यवाद",
+    "शुक्रिया",
+    "अलविदा",
+    "बाय",
+    "నమస్కారం",
+    "ధన్యవాదాలు",
+    "బై",
+    "బాయ్",
+    "ఉండండి",
+)
+
+
+_ACTION_HINTS = ("book", "cancel", "reschedul", "move", "appointment", "doctor", "slot", "time", "date", "बुक", "रद्द", "బుక్", "రద్దు")
+
+
+def should_skip_filler(user_text: str) -> bool:
+    """True for brief farewells, thanks, or greetings where saying 'One moment.' sounds unnatural."""
+    cleaned = re.sub(r"[.,!?।॥;:\"'’]+", " ", (user_text or "").lower())
+    cleaned = " ".join(cleaned.split())
+    if not cleaned or len(cleaned.split()) > 6:
+        return False
+    if any(hint in cleaned for hint in _ACTION_HINTS):
+        return False
+    return any(
+        cleaned == phrase
+        or cleaned.startswith(phrase + " ")
+        or cleaned.endswith(" " + phrase)
+        for phrase in _SKIP_FILLER_PHRASES
+    )
+
+
 # The line said last for each list, so the same wording isn't used twice in a row.
 _last_said: dict[str, str] = {}
 

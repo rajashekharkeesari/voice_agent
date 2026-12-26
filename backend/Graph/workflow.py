@@ -144,10 +144,11 @@ class VoiceGraph(Runnable):
 
         lines = asyncio.Queue()
         speaker, token = filler.start_turn(lambda text: lines.put_nowait(("filler", text)))
+        skip_filler = filler.should_skip_filler(user_text)
         # A "yes" whose tool is certain gets its line now, not after the model decides (1-5 s).
         # Not while a talked-over turn is still running: the history it reads is not complete yet.
         early_decision = None
-        if unfinished is None:
+        if unfinished is None and not skip_filler:
             early = await self._early_line(user_text, language, config)
             if early:
                 speaker.say(early)
@@ -180,7 +181,11 @@ class VoiceGraph(Runnable):
             if not got_text and lines.empty() and not speaker.said and not turn.done():
                 lines.put_nowait(("filler", filler.thinking_line(language)))
 
-        thinking = asyncio.ensure_future(say_thinking_line()) if filler.THINKING_SECONDS > 0 else None
+        thinking = (
+            asyncio.ensure_future(say_thinking_line())
+            if filler.THINKING_SECONDS > 0 and not skip_filler
+            else None
+        )
         try:
             while True:
                 if next_line is None:

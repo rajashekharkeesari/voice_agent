@@ -15,6 +15,7 @@ caller connects (see greeting.py), so it starts at once and costs nothing per ca
 import asyncio
 import os
 import secrets
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -264,7 +265,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     runner = WorkerRunner(handle_sigint=runner_args.handle_sigint)
     await runner.add_workers(worker)
 
-    caller = {"id": "web-client"}  # set when the browser connects
+    caller = {"id": f"web-client-{uuid.uuid4().hex[:10]}"}  # unique per call; updated on connect
     cost_updates = []  # the task that sends the cost to the browser
 
     async def send_costs():
@@ -303,9 +304,10 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info("Client connected")
-        # The id keeps each caller's conversation separate. The graph uses it as thread_id.
-        caller_id = getattr(client, "id", None) or getattr(client, "participant_id", None)
-        caller["id"] = str(caller_id or "web-client")
+        # Append a unique suffix per call so closing and reopening the app never reuses a
+        # previous call's LangGraph thread_id (name, phone number, conversation history).
+        raw_id = getattr(client, "id", None) or getattr(client, "participant_id", None) or "web-client"
+        caller["id"] = f"{raw_id}-{uuid.uuid4().hex[:10]}"
         await session.start(caller["id"])  # the session starts when Start is clicked
         graph_processor.set_participant_id(caller["id"])
 
