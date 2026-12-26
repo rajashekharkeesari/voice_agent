@@ -184,6 +184,61 @@ class TurnSpeaker:
 _current_speaker: ContextVar[TurnSpeaker | None] = ContextVar("current_speaker", default=None)
 
 
+_decision_client = None
+
+
+def _get_decision_client():
+    global _decision_client
+    if _decision_client is None:
+        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not api_key:
+            return None
+        from google import genai
+
+        _decision_client = genai.Client(api_key=api_key)
+    return _decision_client
+
+
+async def predict_early_line(user_text: str, language: str, last_bot_reply: str = "") -> str:
+    """Fast Gemini decision call to predict if a tool is about to run and pick its filler.
+
+    Runs in parallel with the main agent turn so it adds zero latency to the response.
+    """
+    if os.getenv("GEMINI_EARLY_DECISION", "on").strip().lower() == "off":
+        return ""
+    client = _get_decision_client()
+    if client is None or not (user_text or "").strip():
+        return ""
+
+    from google.genai import types
+
+    prompt = (
+        "Classify whether the caller's latest message will immediately trigger a database tool this turn.\n"
+        "Reply with ONE word only from: patient, availability, appointments, book, reschedule, cancel, none.\n"
+        f"Bot asked: {last_bot_reply[-160:]}\n"
+        f"Caller said: {user_text}"
+    )
+    try:
+        response = await client.aio.models.generate_content(
+            model=os.getenv("GEMINI_DECISION_MODEL", "gemini-2.5-flash-lite"),
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.0,
+                max_output_tokens=4,
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
+            ),
+        )
+        kind = (response.text or "").strip().lower().split()[0] if response.text else ""
+    except Exception:  # noqa: BLE001 - best-effort early filler
+        return ""
+
+    lang_lines = LINES.get(language, LINES["en-IN"])
+    if kind not in lang_lines:
+        return ""
+    options = [opt for opt in lang_lines[kind] if "{doctor}" not in opt]
+    return _pick(options) if options else ""
+
+
 def start_turn(send):
     """Start a speaker for this turn. Returns (speaker, token for end_turn)."""
     speaker = TurnSpeaker(send)

@@ -20,6 +20,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from fastapi import Header, HTTPException
 from loguru import logger
+from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import TTSSpeakFrame
@@ -36,6 +37,11 @@ from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.transports.livekit.transport import LiveKitParams
+from pipecat.turns.user_start import (
+    TranscriptionUserTurnStartStrategy,
+    VADUserTurnStartStrategy,
+)
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
 from pipecat_gnani import GnaniTTSService
 
@@ -47,6 +53,7 @@ from backend.pipecat.idle_nudge import IDLE_SECONDS, IdleNudges
 from backend.pipecat.language_tracker import CallLanguage, LanguageTracker
 from backend.pipecat.session_cost import SessionCost, TTSUsageCounter
 from backend.pipecat.speech_gate import GatedGnaniSTTService, build_deepgram_stt
+from backend.pipecat.turn_end import ShortAnswerTurnStop
 from backend.services.session_log_service import SessionLogService
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
@@ -111,6 +118,29 @@ VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.35"))
 VAD_START_SECS = 0.1
 VAD_CONFIDENCE = 0.5
 VAD_MIN_VOLUME = 0.3
+# Backend noise cancellation filter ("rnnoise" requires `pip install "pipecat-ai[rnnoise]"`).
+NOISE_CANCELLATION = os.getenv("NOISE_CANCELLATION", "").strip().lower()
+
+
+def _build_audio_in_filter():
+    """Return the configured backend audio input filter, or None if disabled/unavailable."""
+    if not NOISE_CANCELLATION:
+        return None
+    if NOISE_CANCELLATION == "rnnoise":
+        try:
+            import pyrnnoise  # noqa: F401
+            from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
+
+            logger.info("Enabling RNNoise backend audio input filter")
+            return RNNoiseFilter()
+        except ImportError:
+            logger.warning(
+                "NOISE_CANCELLATION=rnnoise requested, but pyrnnoise is not installed "
+                '(install with `pip install "pipecat-ai[rnnoise]"`). Continuing without it.'
+            )
+            return None
+    logger.warning("Unknown NOISE_CANCELLATION=%r; continuing without a backend audio filter.", NOISE_CANCELLATION)
+    return None
 
 
 def log_session_cost(summary: dict):
@@ -196,6 +226,12 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                     stop_secs=VAD_STOP_SECS,
                     min_volume=VAD_MIN_VOLUME,
                 )
+            ),
+            # Explicit barge-in (VAD + transcript start) and Smart Turn v3 endpointing
+            # with fast completion for short answers (see turn_end.py).
+            user_turn_strategies=UserTurnStrategies(
+                start=[VADUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy()],
+                stop=[ShortAnswerTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3())],
             ),
             # Silence after the bot stopped speaking: see on_user_turn_idle below.
             user_idle_timeout=IDLE_SECONDS,
@@ -288,12 +324,14 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
 
 async def bot(runner_args: RunnerArguments):
     """Entry point called by the Pipecat runner for every browser connection."""
+    audio_in_filter = _build_audio_in_filter()
     transport_params = {
         # The voice detector runs once in the user aggregator (see run_bot); adding a
         # second SileroVADAnalyzer here wastes CPU and memory on small containers.
         "livekit": lambda: LiveKitParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
+            audio_in_filter=audio_in_filter,
         ),
         # "webrtc" is the browser connection (SmallWebRTC).
         # The voice detector is in the user aggregator (see run_bot); TransportParams
@@ -301,6 +339,7 @@ async def bot(runner_args: RunnerArguments):
         "webrtc": lambda: TransportParams(
             audio_in_enabled=True,
             audio_out_enabled=True,
+            audio_in_filter=audio_in_filter,
         ),
     }
     transport = await create_transport(runner_args, transport_params)

@@ -1,0 +1,29 @@
+# Reverse proxy for AWS EC2.
+# Set DOMAIN in your root .env file to your DNS name (e.g. voice.example.com)
+# so Caddy automatically provisions a Let's Encrypt HTTPS certificate.
+# Browsers require HTTPS for microphone access (getUserMedia) outside localhost.
+# For quick HTTP testing without a domain, leave DOMAIN=:80.
+{$DOMAIN::80} {
+	encode gzip
+
+	# Voice bot API & WebRTC signaling
+	handle /start* {
+		reverse_proxy backend:7860
+	}
+	handle /sessions* {
+		reverse_proxy backend:7860
+	}
+	handle /api/* {
+		reverse_proxy backend:7860
+	}
+	handle /status* {
+		reverse_proxy backend:7860
+	}
+
+	# Built frontend static assets (same-origin, no CORS issues)
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

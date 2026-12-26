@@ -185,7 +185,14 @@ function setStatus(state, label) {
 // Pipecat client
 // ---------------------------------------------------------------------------
 const pcClient = new PipecatClient({
-  transport: new LiveKitTransport(),
+  // Standard WebRTC mic preprocessing in the browser; VAD and turn detection run on the backend.
+  transport: new LiveKitTransport({
+    audioCaptureDefaults: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  }),
   enableMic: true, // record and stream the microphone
   enableCam: false,
   callbacks: {

@@ -1,0 +1,51 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: voice-agent-backend
+    restart: unless-stopped
+    env_file:
+      - backend/.env
+    environment:
+      PORT: "7860"
+      MCP_SERVER_URL: "http://127.0.0.1:8000/mcp"
+    volumes:
+      # Persist SQLite DB (if sql_connection=sqlite:////app/data/voice_agent.db)
+      - backend_data:/app/data
+      # Persist cached greeting audio across rebuilds
+      - greeting_cache:/app/backend/pipecat/cache
+    expose:
+      - "7860"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/status', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    container_name: voice-agent-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      # Set your domain (e.g. voice.example.com) in root .env for automatic HTTPS.
+      # Leave unset or ":80" for HTTP-only testing.
+      DOMAIN: "${DOMAIN:-:80}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  backend_data:
+  greeting_cache:
+  caddy_data:
+  caddy_config:

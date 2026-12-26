@@ -146,8 +146,18 @@ class VoiceGraph(Runnable):
         speaker, token = filler.start_turn(lambda text: lines.put_nowait(("filler", text)))
         # A "yes" whose tool is certain gets its line now, not after the model decides (1-5 s).
         # Not while a talked-over turn is still running: the history it reads is not complete yet.
+        early_decision = None
         if unfinished is None:
-            speaker.say(await self._early_line(user_text, language, config))
+            early = await self._early_line(user_text, language, config)
+            if early:
+                speaker.say(early)
+            else:
+                async def _predict_filler():
+                    line = await filler.predict_early_line(user_text, language, self._last_reply)
+                    if line and not got_text and not speaker.said:
+                        speaker.say(line)
+
+                early_decision = asyncio.create_task(_predict_filler())
         turn_token = current_turn.set(record)
         sink_token = token_sink.set(lambda text: lines.put_nowait(("token", text)))
         try:
@@ -201,6 +211,8 @@ class VoiceGraph(Runnable):
                 yield reply
         finally:
             self.busy = False
+            if early_decision is not None and not early_decision.done():
+                early_decision.cancel()
             if thinking:
                 thinking.cancel()
             if not turn.done():

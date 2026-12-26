@@ -1,0 +1,15 @@
+# Builds the Vite frontend and serves it via Caddy alongside the backend proxy.
+FROM node:20-alpine AS build
+
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+COPY frontend/ ./
+# Empty VITE_API_URL makes API calls same-origin through Caddy.
+ENV VITE_API_URL=""
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/frontend/dist /srv
