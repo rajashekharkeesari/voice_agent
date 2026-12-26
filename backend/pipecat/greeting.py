@@ -24,12 +24,15 @@ from pipecat.processors.frame_processor import FrameProcessor
 from backend.agents.prompts import ASSISTANT_NAME, HOSPITAL_NAME
 
 GREETING_TEXT = f"Hello, I'm {ASSISTANT_NAME} from {HOSPITAL_NAME}. How can I help you today?"
-# Common short English filler lines pre-cached as PCM so they play in 0 ms and cost ₹0 TTS per call.
+# Common short English filler, thinking, and closing lines pre-cached as PCM (0 ms, ₹0 TTS per call).
 CACHED_FILLER_TEXTS = (
     "Checking your record.",
     "Looking you up now.",
     "Let me find your details.",
+    "One second, pulling up your file.",
     "Checking your appointments.",
+    "Pulling up your bookings.",
+    "Let me see your appointments.",
     "Let me see what's free.",
     "Checking the doctor's times.",
     "Looking at the schedule.",
@@ -37,7 +40,18 @@ CACHED_FILLER_TEXTS = (
     "Reserving that slot.",
     "Confirming your booking.",
     "Changing it now.",
+    "Moving your appointment.",
+    "Updating your booking.",
     "Cancelling it now.",
+    "Cancelling that for you.",
+    "Taking care of the cancellation.",
+    "One moment.",
+    "Just a second.",
+    "Sure, one moment.",
+    "Let me check.",
+    "Your appointment is booked. Is there anything else?",
+    "Your appointment is moved. Is there anything else?",
+    "Your appointment is cancelled. Is there anything else?",
 )
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
 CHUNK_SECONDS = 0.1  # send the audio in small pieces, so an interruption stops it quickly
