@@ -54,22 +54,28 @@ class DoctorAvailabilityRepository:
     def get_slot_by_id(self, slot_id):
         return self.session.get(DoctorSlot, slot_id)
 
-    def book_slot(self, slot_id):
-        """Mark an available slot as booked. Returns None if it can't be booked."""
-        slot = self.get_slot_by_id(slot_id)
-        if slot is None or slot.status != "available":
+    def book_slot(self, slot_id, commit=True):
+        """Atomically mark an available slot as booked. Returns True on success, None otherwise."""
+        updated = (
+            self.session.query(DoctorSlot)
+            .filter(DoctorSlot.id == slot_id, DoctorSlot.status == "available")
+            .update({DoctorSlot.status: "booked"}, synchronize_session=False)
+        )
+        if not updated:
             return None
-        return self._set_status(slot, "booked")
+        if commit:
+            self.session.commit()
+        return True
 
-    def release_slot(self, slot_id):
+    def release_slot(self, slot_id, commit=True):
         """Make a slot available again (used when cancelling or moving)."""
-        slot = self.get_slot_by_id(slot_id)
-        if slot is None:
+        updated = (
+            self.session.query(DoctorSlot)
+            .filter(DoctorSlot.id == slot_id)
+            .update({DoctorSlot.status: "available"}, synchronize_session=False)
+        )
+        if not updated:
             return None
-        return self._set_status(slot, "available")
-
-    def _set_status(self, slot, status):
-        slot.status = status
-        self.session.commit()
-        self.session.refresh(slot)
-        return slot
+        if commit:
+            self.session.commit()
+        return True

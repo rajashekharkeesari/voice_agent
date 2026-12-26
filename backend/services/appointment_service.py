@@ -57,21 +57,23 @@ class AppointmentService:
         if self.slot_problem(doctor_id, appointment_date, slot_id, slot=slot) is not None:
             return None
 
-        if self.availability_repository.book_slot(slot_id) is None:
+        # Run slot update and appointment insert in ONE atomic DB transaction (saves ~3-4 round-trips).
+        if self.availability_repository.book_slot(slot_id, commit=False) is None:
             return None  # someone booked it a moment ago
 
         try:
-            return self.appointment_repository.create(
+            appointment = self.appointment_repository.create(
                 patient_id=patient_id,
                 doctor_id=doctor_id,
                 appointment_date=_slot_start(slot),
                 slot_id=slot_id,
                 status=status,
+                commit=False,
             )
+            self.session.commit()
+            return appointment
         except Exception:
-            # The appointment was not written, so the slot must not stay occupied.
             self.session.rollback()
-            self.availability_repository.release_slot(slot_id)
             raise
 
     def get_appointments_for_patient(self, patient_id):
@@ -99,8 +101,8 @@ class AppointmentService:
         # Free the slot only the first time. An already cancelled appointment no
         # longer owns it: someone else may have booked it since.
         if appointment.slot_id is not None and appointment.status != "Cancelled":
-            self.availability_repository.release_slot(appointment.slot_id)
-        return self.appointment_repository.update(appointment, status="Cancelled")
+            self.availability_repository.release_slot(appointment.slot_id, commit=False)
+        return self.appointment_repository.update(appointment, status="Cancelled", commit=True)
 
     def reschedule_appointment(
         self, appointment_id, new_slot_id, new_appointment_date=None
@@ -135,17 +137,22 @@ class AppointmentService:
         if problem is not None:
             return {"ok": False, "reason": RESCHEDULE_REASONS.get(problem, problem)}
 
-        # Occupy the new slot first; free the old one only if that worked.
-        if self.availability_repository.book_slot(new_slot_id) is None:
+        # Occupy the new slot, free the old one, and update the appointment in ONE transaction.
+        if self.availability_repository.book_slot(new_slot_id, commit=False) is None:
             return {"ok": False, "reason": "slot_unavailable"}
         old_slot_id = appointment.slot_id
         if old_slot_id is not None and old_slot_id != new_slot_id and appointment.status != "Cancelled":
-            self.availability_repository.release_slot(old_slot_id)
+            self.availability_repository.release_slot(old_slot_id, commit=False)
 
-        updated = self.appointment_repository.update(
-            appointment,
-            slot_id=new_slot_id,
-            appointment_date=_slot_start(new_slot),
-            status="Scheduled",
-        )
-        return {"ok": True, "appointment": updated}
+        try:
+            updated = self.appointment_repository.update(
+                appointment,
+                slot_id=new_slot_id,
+                appointment_date=_slot_start(new_slot),
+                status="Scheduled",
+                commit=True,
+            )
+            return {"ok": True, "appointment": updated}
+        except Exception:
+            self.session.rollback()
+            raise
