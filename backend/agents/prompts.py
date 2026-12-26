@@ -340,6 +340,14 @@ def split_prompt(prompt: str) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 # Public builders
 # ---------------------------------------------------------------------------
+def _include_identify(call_state: dict | None) -> bool:
+    """Keep _IDENTIFY in the static prefix for Gemini caching; skip it on other providers once identified."""
+    has_patient = bool(call_state and call_state.get("patient_id"))
+    if has_patient and os.getenv("LLM_PROVIDER", "").strip().lower() != "gemini":
+        return False
+    return True
+
+
 def build_supervisor_prompt(
     thread_id: str, call_state: dict | None = None, language: str = "en-IN", directory: str = ""
 ) -> str:
@@ -348,11 +356,10 @@ def build_supervisor_prompt(
     thread_id is the id of the call. The prompt no longer shows it (no tool needs
     it from the model), but the callers still pass it.
     """
+    blocks = (_STATE_RULES, _IDENTIFY, _SLOTS) if _include_identify(call_state) else (_STATE_RULES, _SLOTS)
     return _compose(
         _SUPERVISOR_ROLE,
-        _STATE_RULES,
-        _IDENTIFY,
-        _SLOTS,
+        *blocks,
         call_state=call_state,
         language=language,
         directory=directory,
@@ -363,12 +370,14 @@ def build_appointment_prompt(
     thread_id: str, call_state: dict | None = None, language: str = "en-IN", directory: str = ""
 ) -> str:
     """Prompt for the appointment node. Its tools: APPOINTMENT_TOOLS."""
+    blocks = (
+        (_STATE_RULES, _IDENTIFY, _SLOTS, _APPOINTMENT_FLOWS)
+        if _include_identify(call_state)
+        else (_STATE_RULES, _SLOTS, _APPOINTMENT_FLOWS)
+    )
     return _compose(
         _APPOINTMENT_ROLE,
-        _STATE_RULES,
-        _IDENTIFY,
-        _SLOTS,
-        _APPOINTMENT_FLOWS,
+        *blocks,
         call_state=call_state,
         language=language,
         directory=directory,
