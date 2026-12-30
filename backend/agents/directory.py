@@ -79,6 +79,13 @@ def _read_directory() -> str:
     return "\n".join(lines)
 
 
+def invalidate_directory_cache() -> None:
+    """Clear the cached directory so newly added departments/doctors appear on the very next turn."""
+    _cache["text"] = ""
+    _cache["loaded_at"] = 0.0
+    _doctor_names.clear()
+
+
 def get_directory() -> str:
     """The directory text (from the cache when it is fresh). "" if the database fails."""
     if _cache["text"] and time.monotonic() - _cache["loaded_at"] < CACHE_SECONDS:

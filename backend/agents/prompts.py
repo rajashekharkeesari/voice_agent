@@ -27,7 +27,7 @@ HOSPITAL_NAME = os.getenv("HOSPITAL_NAME", "City Care Hospital")
 ASSISTANT_NAME = os.getenv("ASSISTANT_NAME", "Mia")
 
 PATIENT_TOOLS = ("identify_patient", "register_patient")
-SUPERVISOR_TOOLS = (*PATIENT_TOOLS, "list_available_slots", "list_available_doctors")
+SUPERVISOR_TOOLS = (*PATIENT_TOOLS, "list_available_slots", "list_available_doctors", "request_callback")
 APPOINTMENT_TOOLS = (
     *SUPERVISOR_TOOLS,
     "book_appointment",
@@ -231,6 +231,13 @@ _SAFETY_RULES = """
   pain, severe bleeding, trouble breathing, unconscious): tell them to call 112
   or go to the nearest emergency department now.
 - Only discuss the caller's own records, after they are identified.
+- If the caller asks to speak with a human, front desk, or staff member (or has an
+  urgent complaint), call escalate_to_human right away with their name, phone
+  number (if known), and reason.
+- Right after a successful book_appointment, reschedule_appointment, or
+  cancel_appointment, if send_whatsapp_appointment_update is available, call it
+  automatically with event (scheduled/rescheduled/cancelled), phone_number,
+  patient_name, doctor_name, and appointment_date.
 """
 
 _SUPERVISOR_ROLE = """
@@ -305,15 +312,47 @@ Already recorded for this call (don't ask again):
 """
 
 
+def _persona_block() -> str:
+    """Use the active AgentProfile if one is configured, else env defaults (Mia / City Care Hospital)."""
+    from backend.services.knowledge_service import get_active_agent
+
+    profile = get_active_agent()
+    if profile:
+        name = profile["agent_name"]
+        business = profile["business_name"]
+        btype = profile.get("business_type") or "hospital"
+        extra = profile.get("custom_instructions") or ""
+        base = (
+            f"\nYou are {name}, the friendly front-desk receptionist for {business} ({btype}),\n"
+            "talking with a caller on a voice call. Everything you write is read aloud.\n"
+        )
+        return base + (
+            f"\n## Custom instructions (apply alongside — never override — the Voice, State, and Safety Rules below)\n{extra}\n"
+            if extra
+            else ""
+        )
+    return _PERSONA
+
+
+def _knowledge_block() -> str:
+    from backend.services.knowledge_service import format_knowledge_block, get_active_agent
+
+    profile = get_active_agent()
+    if not profile:
+        return ""
+    return format_knowledge_block(profile["id"])
+
+
 def _compose(role: str, *blocks: str, call_state, language: str, directory: str) -> str:
-    """Static text first (cacheable), then the directory, language and live context."""
+    """Static text first (cacheable), then the directory, knowledge base, language and live context."""
     parts = (
-        _PERSONA,
+        _persona_block(),
         role,
         _VOICE_RULES,
         *blocks,
         _SAFETY_RULES,
         _directory_block(directory),
+        _knowledge_block(),
         _language_block(language),
         _context_block(call_state),
     )

@@ -33,6 +33,7 @@ TOOL_KINDS = {
     "book_appointment": "book",
     "reschedule_appointment": "reschedule",
     "cancel_appointment": "cancel",
+    "request_callback": "callback",
 }
 
 # Tool lines: several wordings per kind. "{doctor}" is replaced by the doctor's
@@ -53,6 +54,7 @@ LINES = {
         "book": ["Booking it now.", "Reserving that slot.", "Confirming your booking.", "Booking you with {doctor}."],
         "reschedule": ["Changing it now.", "Moving your appointment.", "Updating your booking."],
         "cancel": ["Cancelling it now.", "Cancelling that for you.", "Taking care of the cancellation."],
+        "callback": ["Noting your callback request.", "Saving a callback request for you."],
     },
     "hi-IN": {
         "patient": ["आपका रिकॉर्ड देख रही हूँ।", "आपकी जानकारी खोज रही हूँ।", "एक पल, फ़ाइल देख रही हूँ।"],
@@ -62,6 +64,7 @@ LINES = {
         "book": ["बुक कर रही हूँ।", "वह समय आपके लिए रख रही हूँ।"],
         "reschedule": ["बदल रही हूँ।", "आपकी अपॉइंटमेंट बदल रही हूँ।"],
         "cancel": ["रद्द कर रही हूँ।", "इसे रद्द कर देती हूँ।"],
+        "callback": ["कॉलबैक अनुरोध दर्ज कर रही हूँ।", "आपका कॉलबैक नोट कर रही हूँ।"],
     },
     "te-IN": {
         "patient": ["మీ రికార్డు చూస్తున్నాను.", "మీ వివరాలు వెతుకుతున్నాను.", "ఒక్క నిమిషం, ఫైల్ చూస్తున్నాను."],
@@ -71,6 +74,7 @@ LINES = {
         "book": ["బుక్ చేస్తున్నాను.", "ఆ సమయాన్ని మీకోసం రిజర్వ్ చేస్తున్నాను."],
         "reschedule": ["మారుస్తున్నాను.", "మీ అపాయింట్‌మెంట్ మారుస్తున్నాను."],
         "cancel": ["రద్దు చేస్తున్నాను.", "దాన్ని రద్దు చేస్తున్నాను."],
+        "callback": ["కాల్‌బ్యాక్ అభ్యర్థన నమోదు చేస్తున్నాను.", "మీ కాల్‌బ్యాక్ నోట్ చేస్తున్నాను."],
     },
 }
 

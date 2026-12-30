@@ -10,7 +10,7 @@
 	handle /start* {
 		reverse_proxy backend:7860
 	}
-	handle /sessions* {
+	handle /sessions/*/api/* {
 		reverse_proxy backend:7860
 	}
 	handle /api/* {
@@ -20,10 +20,10 @@
 		reverse_proxy backend:7860
 	}
 
-	# Built frontend static assets (same-origin, no CORS issues)
+	# Built Next.js static export (same-origin, no CORS issues)
 	handle {
 		root * /srv
-		try_files {path} /index.html
+		try_files {path} {path}/ /index.html
 		file_server
 	}
 }

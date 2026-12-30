@@ -32,6 +32,9 @@ receptionist_memory.sqlite
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/.next/
+frontend/out/
+.next/
 .vite/
 
 # ---- Logs / misc ----

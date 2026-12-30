@@ -10,7 +10,12 @@ from backend.models.doctor_leaves import DoctorLeaves
 from backend.models.hospital_hours import HospitalHours
 from backend.models.hospital_details import HospitalService
 from backend.models.hospital_closures import HospitalClosures
+from backend.models.user import User
+from backend.models.integration_config import IntegrationConfig
+from backend.models.agent_profile import AgentProfile, KnowledgeEntry
+from backend.models.custom_tool import CustomTool
 from backend.models.call_state import CallState
+from backend.models.callback_request import CallbackRequest
 from backend.models.voice_session import SessionTurn, VoiceSession
 
 __all__ = [
@@ -24,7 +29,13 @@ __all__ = [
     "HospitalHours",
     "HospitalService",
     "HospitalClosures",
+    "User",
+    "IntegrationConfig",
+    "AgentProfile",
+    "KnowledgeEntry",
+    "CustomTool",
     "CallState",
+    "CallbackRequest",
     "VoiceSession",
     "SessionTurn",
 ]

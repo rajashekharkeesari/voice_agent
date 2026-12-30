@@ -199,24 +199,102 @@ def add_turn(state, user_text: str, reply: str) -> list:
     ]
 
 
-# The tools do not change while the MCP server runs, so they are loaded once.
-# Restart the voice bot after you add or change a tool.
+# MCP tools do not change while the MCP server runs, so they are loaded once.
+# Built-in escalate_to_human is always included for autonomous human handoff.
+# Custom HTTP/webhook tools are reloaded automatically when edited in the UI.
 _tools_cache: list = []
+_custom_tools_cache_key: tuple[int | None, int] | None = None
+_custom_tools_cache: list = []
+_builtin_handoff_tool = None
+
+
+def _get_handoff_tool():
+    global _builtin_handoff_tool
+    if _builtin_handoff_tool is not None:
+        return _builtin_handoff_tool
+    import json
+    from langchain_core.tools import StructuredTool
+    from pydantic import BaseModel, Field
+
+    class _EscalateArgs(BaseModel):
+        reason: str = Field(..., description="Short reason the caller needs a human staff member.")
+        caller_name: str = Field(default="Caller", description="Caller's name if known.")
+        phone_number: str = Field(default="", description="Caller's 10-digit phone number if known.")
+
+    async def _escalate(reason: str, caller_name: str = "Caller", phone_number: str = "") -> str:
+        from backend.db.connection import get_session
+        from backend.models.callback_request import CallbackRequest
+
+        try:
+            with get_session() as db:
+                cb = CallbackRequest(
+                    name=(caller_name or "Caller").strip() or "Caller",
+                    phone_number=(phone_number or "Active Call").strip() or "Active Call",
+                    reason=f"[Human handoff] {(reason or 'Requested staff assistance').strip()}",
+                    status="pending",
+                )
+                db.add(cb)
+                db.commit()
+                cb_id = cb.id
+            return json.dumps(
+                {
+                    "success": True,
+                    "callback_id": cb_id,
+                    "message": "Caller escalated to human front desk. Tell them a staff member will follow up shortly.",
+                }
+            )
+        except Exception as error:  # noqa: BLE001
+            return json.dumps({"success": False, "error": str(error)})
+
+    _builtin_handoff_tool = StructuredTool.from_function(
+        coroutine=_escalate,
+        name="escalate_to_human",
+        description=(
+            "Escalate or hand off the caller directly to a human receptionist or front-desk staff member. "
+            "Call immediately when the caller asks for a human, manager, or urgent complaint help."
+        ),
+        args_schema=_EscalateArgs,
+    )
+    return _builtin_handoff_tool
 
 
 async def _load_tools() -> list:
-    """The MCP tools. Empty if the MCP server is down, so the agent can still talk.
+    """Built-in MCP tools + autonomous escalate_to_human + active agent's custom HTTP tools."""
+    global _tools_cache, _custom_tools_cache_key, _custom_tools_cache
+    if not _tools_cache:
+        try:
+            _tools_cache = await get_mcp_tools()
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Could not load MCP tools ({}); continuing without them.", error)
 
-    An empty result is not cached, so the next turn tries again.
-    """
-    global _tools_cache
-    if _tools_cache:
-        return _tools_cache
+    base_tools = list(_tools_cache)
+    handoff = _get_handoff_tool()
+    if handoff.name not in {getattr(t, "name", None) for t in base_tools}:
+        base_tools.append(handoff)
+
+    # Merge user-defined custom HTTP tools for the active agent (skip name collisions).
     try:
-        _tools_cache = await get_mcp_tools()
+        from backend.services.custom_tools_service import (
+            build_langchain_custom_tools,
+            get_custom_tools_version,
+        )
+        from backend.services.knowledge_service import get_active_agent
+
+        active = get_active_agent()
+        agent_id = active["id"] if active else None
+        cache_key = (agent_id, get_custom_tools_version())
+        if _custom_tools_cache_key != cache_key:
+            _custom_tools_cache = build_langchain_custom_tools(agent_id)
+            _custom_tools_cache_key = cache_key
     except Exception as error:  # noqa: BLE001
-        logger.warning("Could not load MCP tools ({}); continuing without them.", error)
-    return _tools_cache
+        logger.warning("Could not load custom tools ({}); continuing with built-in tools.", error)
+        return base_tools
+
+    if not _custom_tools_cache:
+        return base_tools
+    builtin_names = {getattr(t, "name", None) for t in base_tools}
+    merged = base_tools + [t for t in _custom_tools_cache if t.name not in builtin_names]
+    return merged
 
 
 def _ms_since(started: float) -> int:

@@ -27,6 +27,7 @@ from pipecat.metrics.metrics import TTSUsageMetricsData
 from pipecat.processors.frame_processor import FrameProcessor
 
 from backend.db.connection import get_session
+from backend.services.notifications import fire_post_call_webhook
 from backend.services.session_log_service import SessionLogService
 
 USD_TO_INR = 88.0  # change this to today's rate
@@ -385,7 +386,25 @@ def _db_save_turn(session_id: int, turn: dict, summary: dict, turn_count: int):
 
 def _db_end_session(session_id: int, summary: dict, turn_count: int):
     with get_session() as db:
-        SessionLogService(db).update_totals(session_id, summary, turn_count, ended=True)
+        service = SessionLogService(db)
+        service.update_totals(session_id, summary, turn_count, ended=True)
+        details = service.get_session(session_id)
+    if details is not None:
+        fire_post_call_webhook(
+            {
+                "event": "call_ended",
+                "session_id": details["id"],
+                "caller_id": details["caller_id"],
+                "started_at": details["started_at"],
+                "ended_at": details["ended_at"],
+                "seconds": details["seconds"],
+                "turn_count": details["turn_count"],
+                "outcome": details["outcome"],
+                "summary": details["summary"],
+                "sentiment": details["sentiment"],
+                "total_rupees": details["total_rupees"],
+            }
+        )
 
 
 # ---- counters -------------------------------------------------------------------

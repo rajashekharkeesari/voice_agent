@@ -25,6 +25,11 @@ class VoiceSession(Base):
     stt_rupees = Column(Float, default=0.0)
     total_rupees = Column(Float, default=0.0)
 
+    # Post-call analytics (zero LLM cost, computed when the call ends).
+    outcome = Column(String, default="")  # booked | rescheduled | cancelled | callback_requested | inquiry | abandoned
+    summary = Column(Text, default="")
+    sentiment = Column(String, default="")  # positive | neutral | frustrated | urgent
+
 
 class SessionTurn(Base):
     """One response of the bot: what the caller said, what the bot answered,

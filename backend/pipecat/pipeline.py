@@ -90,6 +90,79 @@ def _check_sessions_key(authorization: str | None):
         raise HTTPException(status_code=401, detail="A valid sessions key is needed")
 
 
+# Expose timing/auth headers & compress JSON responses for faster UI loads.
+from fastapi import Request
+from starlette.middleware.gzip import GZipMiddleware
+
+runner_app.add_middleware(GZipMiddleware, minimum_size=500)
+
+_rate_buckets: dict[str, list[float]] = {}
+_AUTH_RATE_LIMIT = 20  # max login/register attempts per IP per 60s
+_API_RATE_LIMIT = 240  # max API requests per IP per 60s
+
+
+@runner_app.middleware("http")
+async def _security_and_perf_middleware(request: Request, call_next):
+    import hashlib
+    import time as _time
+    from fastapi.responses import JSONResponse, Response
+
+    path = request.url.path
+    now = _time.monotonic()
+
+    # Lightweight sliding-window rate limiting on /api/*
+    if path.startswith("/api/"):
+        client_ip = request.client.host if request.client else "unknown"
+        is_auth = path in ("/api/auth/login", "/api/auth/register")
+        bucket_key = f"{client_ip}:{'auth' if is_auth else 'api'}"
+        limit = _AUTH_RATE_LIMIT if is_auth else _API_RATE_LIMIT
+        hits = [t for t in _rate_buckets.get(bucket_key, []) if now - t < 60.0]
+        if len(hits) >= limit:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many requests. Please wait a minute and try again."},
+            )
+        hits.append(now)
+        _rate_buckets[bucket_key] = hits
+
+    started = _time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((_time.perf_counter() - started) * 1000, 1)
+
+    # Standard security & timing headers
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "microphone=(self), camera=()")
+    response.headers["X-Response-Time-Ms"] = str(elapsed_ms)
+
+    # ETag / 304 support for read-only list endpoints (skips resending unchanged JSON)
+    if request.method == "GET" and response.status_code == 200 and path in ("/api/doctors", "/api/sessions"):
+        body_chunks = []
+        async for chunk in response.body_iterator:
+            body_chunks.append(chunk)
+        body = b"".join(body_chunks)
+        etag = f'"{hashlib.md5(body).hexdigest()}"'
+        if request.headers.get("if-none-match") == etag:
+            return Response(
+                status_code=304,
+                headers={
+                    "ETag": etag,
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Frame-Options": "DENY",
+                    "X-Response-Time-Ms": str(elapsed_ms),
+                },
+            )
+        return Response(
+            content=body,
+            status_code=response.status_code,
+            media_type=response.media_type,
+            headers={**dict(response.headers), "ETag": etag},
+        )
+
+    return response
+
+
 @runner_app.get("/api/sessions")
 def list_sessions(authorization: str | None = Header(default=None)):
     """The latest sessions, newest first, with their totals."""
@@ -107,6 +180,798 @@ def session_details(session_id: int, authorization: str | None = Header(default=
     if details is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return details
+
+
+@runner_app.get("/api/callbacks")
+def list_callbacks(authorization: str | None = Header(default=None)):
+    """Pending and completed human callback requests, newest first."""
+    _check_sessions_key(authorization)
+    from backend.models.callback_request import CallbackRequest
+
+    with get_session() as db:
+        rows = db.query(CallbackRequest).order_by(CallbackRequest.id.desc()).limit(50).all()
+        return [
+            {
+                "id": r.id,
+                "name": r.name,
+                "phone_number": r.phone_number,
+                "reason": r.reason,
+                "preferred_time": r.preferred_time,
+                "status": r.status,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+
+
+@runner_app.post("/api/reminders/run")
+def trigger_reminders(days_ahead: int = 1, authorization: str | None = Header(default=None)):
+    """Trigger outbound appointment reminders for upcoming scheduled visits."""
+    _check_sessions_key(authorization)
+    from backend.services.reminders import send_upcoming_reminders
+
+    return send_upcoming_reminders(days_ahead=days_ahead)
+
+
+# ---- Per-clinic Integration Settings API (Inbound / Outbound / WhatsApp) ----
+from pydantic import BaseModel as _BaseModel
+
+
+class _IntegrationSaveBody(_BaseModel):
+    enabled: bool = False
+    config: dict = {}
+
+
+@runner_app.get("/api/integrations")
+def api_get_integrations(authorization: str | None = Header(default=None)):
+    """Return per-user Inbound, Outbound, and WhatsApp integration settings."""
+    from backend.services.auth_service import get_user_from_authorization
+    from backend.services.integrations_service import get_all_integrations
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        _check_sessions_key(authorization)
+    return get_all_integrations(user["id"] if user else None)
+
+
+@runner_app.put("/api/integrations/{channel}")
+def api_save_integration(
+    channel: str,
+    body: _IntegrationSaveBody,
+    authorization: str | None = Header(default=None),
+):
+    """Save Inbound, Outbound, or WhatsApp settings for the signed-in clinic."""
+    from backend.services.auth_service import get_user_from_authorization
+    from backend.services.integrations_service import save_integration
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        _check_sessions_key(authorization)
+    try:
+        return save_integration(
+            user["id"] if user else None,
+            channel,
+            enabled=body.enabled,
+            config=body.config,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.post("/api/integrations/{channel}/test")
+def api_test_integration(channel: str, authorization: str | None = Header(default=None)):
+    """Validate credentials for Inbound, Outbound, or WhatsApp."""
+    from backend.services.auth_service import get_user_from_authorization
+    from backend.services.integrations_service import test_integration
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        _check_sessions_key(authorization)
+    try:
+        return test_integration(user["id"] if user else None, channel)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.get("/api/telephony/status")
+def api_telephony_status(authorization: str | None = Header(default=None)):
+    """Return LiveKit SIP inbound & outbound readiness."""
+    _check_sessions_key(authorization)
+    from backend.services.telephony import get_telephony_status
+
+    return get_telephony_status()
+
+
+class _OutboundCallBody(_BaseModel):
+    to_number: str
+    caller_name: str = ""
+    purpose: str = ""
+
+
+@runner_app.post("/api/telephony/outbound")
+async def api_outbound_call(body: _OutboundCallBody, authorization: str | None = Header(default=None)):
+    """Place an immediate outbound SIP call via LiveKit Cloud."""
+    _check_sessions_key(authorization)
+    from backend.services.telephony import place_outbound_call
+
+    try:
+        return await place_outbound_call(
+            to_number=body.to_number,
+            caller_name=body.caller_name,
+            purpose=body.purpose,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class _WhatsAppSendBody(_BaseModel):
+    event: str = "scheduled"  # scheduled | rescheduled | cancelled
+    phone_number: str
+    patient_name: str = ""
+    doctor_name: str = ""
+    appointment_date: str = ""
+    appointment_id: int | None = None
+    message: str = ""
+
+
+@runner_app.post("/api/whatsapp/send")
+def api_whatsapp_send(body: _WhatsAppSendBody, authorization: str | None = Header(default=None)):
+    """Send a WhatsApp update for scheduled, rescheduled, or cancelled appointments.
+
+    Can be invoked directly or registered as a Custom Tool for the voice agent.
+    Dispatches to NOTIFY_WEBHOOK_URL and/or Twilio WhatsApp when configured.
+    """
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import get_active_agent
+    from backend.services.notifications import notify_appointment_event
+
+    event = (body.event or "scheduled").strip().lower()
+    if event not in {"scheduled", "rescheduled", "cancelled", "booked"}:
+        raise HTTPException(status_code=400, detail="event must be scheduled, rescheduled, or cancelled")
+    if event == "booked":
+        event = "scheduled"
+
+    digits = "".join(ch for ch in (body.phone_number or "") if ch.isdigit())
+    if len(digits) == 10:
+        to_number = f"+91{digits}"
+    elif digits:
+        to_number = f"+{digits}"
+    else:
+        raise HTTPException(status_code=400, detail="A valid phone_number is required")
+
+    active = get_active_agent()
+    hospital = active["business_name"] if active else os.getenv("HOSPITAL_NAME", "City Care Hospital")
+    patient = body.patient_name.strip() or "Patient"
+    doctor_part = f" with {body.doctor_name.strip()}" if body.doctor_name.strip() else ""
+    when_part = f" on {body.appointment_date.strip()}" if body.appointment_date.strip() else ""
+
+    if body.message.strip():
+        text_body = body.message.strip()
+    elif event == "scheduled":
+        text_body = f"Hi {patient}, your appointment{doctor_part} at {hospital} is confirmed{when_part}."
+    elif event == "rescheduled":
+        text_body = f"Hi {patient}, your appointment{doctor_part} at {hospital} has been rescheduled{when_part}."
+    else:
+        text_body = f"Hi {patient}, your appointment{doctor_part} at {hospital}{when_part} has been cancelled."
+
+    notify_appointment_event(
+        event,
+        appointment_id=body.appointment_id,
+        appointment_date=body.appointment_date,
+        patient_phone=to_number,
+        message=text_body,
+    )
+
+    return {
+        "ok": True,
+        "success": True,
+        "event": event,
+        "to": to_number,
+        "message": text_body,
+        "channels": {
+            "webhook_configured": bool(os.getenv("NOTIFY_WEBHOOK_URL", "").strip()),
+            "twilio_configured": bool(os.getenv("TWILIO_ACCOUNT_SID", "").strip()),
+        },
+    }
+
+
+@runner_app.post("/api/telephony/transfer")
+async def transfer_call(
+    room_name: str = "",
+    participant_identity: str = "",
+    target_number: str = "",
+    caller_name: str = "",
+    caller_phone: str = "",
+    reason: str = "Caller requested human handoff",
+    authorization: str | None = Header(default=None),
+):
+    """Warm-transfer an active LiveKit SIP call to the hospital front desk.
+
+    If it's a browser test call or SIP isn't configured, logs a priority
+    callback request so staff still receive the handoff immediately.
+    """
+    _check_sessions_key(authorization)
+    from backend.services.telephony import transfer_sip_call
+
+    if room_name and participant_identity:
+        result = await transfer_sip_call(room_name, participant_identity, target_number)
+        if result.get("ok"):
+            return result
+
+    # Graceful fallback for web calls / unconfigured SIP: queue a human handoff callback.
+    try:
+        from backend.db.connection import get_session
+        from backend.models.callback_request import CallbackRequest
+
+        with get_session() as db:
+            cb = CallbackRequest(
+                name=(caller_name or "Web Caller").strip(),
+                phone_number=(caller_phone or target_number or "Browser Call").strip(),
+                reason=(reason or "Caller requested human handoff").strip(),
+                status="pending",
+            )
+            db.add(cb)
+            db.commit()
+            cb_id = cb.id
+        return {
+            "ok": True,
+            "mode": "callback_handoff",
+            "callback_id": cb_id,
+            "message": f"Handed off to human front desk (Callback #{cb_id} added to Pending callbacks).",
+        }
+    except Exception as error:  # noqa: BLE001
+        return {"ok": False, "message": f"Could not create handoff request: {error}"}
+
+
+# ---- Agent Profiles & Knowledge Base (multi-service support) ----------------
+class _AgentCreateBody(_BaseModel):
+    business_name: str
+    agent_name: str
+    business_type: str = "hospital"
+    greeting_text: str = ""
+    custom_instructions: str = ""
+    voice: str = "Avinash"
+    activate: bool = True
+
+
+class _KnowledgeCreateBody(_BaseModel):
+    title: str
+    content: str
+    category: str = "faq"
+
+
+# ---- User Auth API (Sign Up / Sign In to create & manage agents) ----
+class _RegisterBody(_BaseModel):
+    email: str
+    password: str
+    phone: str = ""
+    hospital_name: str = ""
+    full_name: str = ""
+
+
+class _LoginBody(_BaseModel):
+    email: str
+    password: str
+
+
+@runner_app.post("/api/auth/register")
+def api_auth_register(body: _RegisterBody):
+    """Create a user account and return a signed bearer token."""
+    from backend.services.auth_service import register_user
+
+    try:
+        return register_user(
+            email=body.email,
+            password=body.password,
+            phone=body.phone,
+            hospital_name=body.hospital_name,
+            full_name=body.full_name,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.post("/api/auth/login")
+def api_auth_login(body: _LoginBody):
+    """Sign in with email & password and return a signed bearer token."""
+    from backend.services.auth_service import authenticate_user
+
+    result = authenticate_user(email=body.email, password=body.password)
+    if result is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    return result
+
+
+@runner_app.get("/api/auth/me")
+def api_auth_me(authorization: str | None = Header(default=None)):
+    """Return the currently signed-in user from the Authorization bearer token."""
+    from backend.services.auth_service import get_user_from_authorization
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    return user
+
+
+@runner_app.get("/api/agents")
+def api_list_agents(authorization: str | None = Header(default=None)):
+    """List agent profiles (scoped to the signed-in user when authenticated)."""
+    from backend.services.auth_service import get_user_from_authorization
+    from backend.services.knowledge_service import list_agents
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        _check_sessions_key(authorization)
+        return list_agents()
+    return list_agents(owner_id=user["id"])
+
+
+@runner_app.post("/api/agents")
+def api_create_agent(body: _AgentCreateBody, authorization: str | None = Header(default=None)):
+    """Create (and optionally activate) a custom-named agent (requires sign-in when no admin key)."""
+    from backend.services.auth_service import get_user_from_authorization
+    from backend.services.knowledge_service import create_agent
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        _check_sessions_key(authorization)
+
+    try:
+        return create_agent(
+            business_name=body.business_name,
+            agent_name=body.agent_name,
+            business_type=body.business_type,
+            greeting_text=body.greeting_text,
+            custom_instructions=body.custom_instructions,
+            voice=body.voice,
+            activate=body.activate,
+            owner_id=user["id"] if user is not None else None,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.post("/api/agents/{agent_id}/activate")
+def api_activate_agent(agent_id: int, authorization: str | None = Header(default=None)):
+    """Set which agent profile is active for new calls."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import activate_agent
+
+    agent = activate_agent(agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent profile not found")
+    return agent
+
+
+@runner_app.get("/api/agents/{agent_id}/knowledge")
+def api_list_knowledge(agent_id: int, authorization: str | None = Header(default=None)):
+    """List knowledge base entries for an agent profile."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import list_knowledge_entries
+
+    return list_knowledge_entries(agent_id)
+
+
+@runner_app.post("/api/agents/{agent_id}/knowledge")
+def api_add_knowledge(agent_id: int, body: _KnowledgeCreateBody, authorization: str | None = Header(default=None)):
+    """Add a FAQ / pricing / policy / directions entry to an agent's knowledge base."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import add_knowledge_entry
+
+    try:
+        return add_knowledge_entry(agent_id, title=body.title, content=body.content, category=body.category)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class _AgentUpdateBody(_BaseModel):
+    business_name: str | None = None
+    agent_name: str | None = None
+    business_type: str | None = None
+    greeting_text: str | None = None
+    custom_instructions: str | None = None
+    voice: str | None = None
+
+
+class _KnowledgeUpdateBody(_BaseModel):
+    title: str | None = None
+    content: str | None = None
+    category: str | None = None
+
+
+@runner_app.patch("/api/agents/{agent_id}")
+def api_update_agent(agent_id: int, body: _AgentUpdateBody, authorization: str | None = Header(default=None)):
+    """Edit an existing agent profile's name, business, greeting, or instructions."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import update_agent
+
+    try:
+        updated = update_agent(
+            agent_id,
+            business_name=body.business_name,
+            agent_name=body.agent_name,
+            business_type=body.business_type,
+            greeting_text=body.greeting_text,
+            custom_instructions=body.custom_instructions,
+            voice=body.voice,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Agent profile not found")
+    return updated
+
+
+@runner_app.patch("/api/knowledge/{entry_id}")
+def api_update_knowledge(entry_id: int, body: _KnowledgeUpdateBody, authorization: str | None = Header(default=None)):
+    """Edit an existing knowledge base entry."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import update_knowledge_entry
+
+    try:
+        updated = update_knowledge_entry(
+            entry_id,
+            title=body.title,
+            content=body.content,
+            category=body.category,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    return updated
+
+
+@runner_app.delete("/api/knowledge/{entry_id}")
+def api_delete_knowledge(entry_id: int, authorization: str | None = Header(default=None)):
+    """Delete a knowledge base entry."""
+    _check_sessions_key(authorization)
+    from backend.services.knowledge_service import delete_knowledge_entry
+
+    if not delete_knowledge_entry(entry_id):
+        raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    return {"ok": True}
+
+
+# ---- Custom Tool Integrations API (HTTP / webhook tools per agent) ----
+class _CustomToolCreateBody(_BaseModel):
+    name: str
+    description: str
+    url: str
+    method: str = "POST"
+    headers: dict = {}
+    parameters: list[dict] = []
+    timeout_seconds: int = 10
+    enabled: bool = True
+
+
+class _CustomToolUpdateBody(_BaseModel):
+    name: str | None = None
+    description: str | None = None
+    url: str | None = None
+    method: str | None = None
+    headers: dict | None = None
+    parameters: list[dict] | None = None
+    timeout_seconds: int | None = None
+    enabled: bool | None = None
+
+
+class _CustomToolTestBody(_BaseModel):
+    arguments: dict = {}
+
+
+@runner_app.get("/api/mcp/tools")
+async def api_list_mcp_tools(authorization: str | None = Header(default=None)):
+    """List live tools currently connected from the MCP server."""
+    _check_sessions_key(authorization)
+    from backend.mcp_client.client import MCP_SERVER_URL, get_mcp_tools
+
+    try:
+        tools = await get_mcp_tools()
+    except Exception as error:  # noqa: BLE001
+        return {"connected": False, "server_url": MCP_SERVER_URL, "error": str(error), "tools": []}
+
+    items = []
+    for t in tools:
+        schema = getattr(t, "args_schema", None)
+        props = []
+        if schema is not None and hasattr(schema, "model_fields"):
+            for fname, finfo in schema.model_fields.items():
+                props.append(
+                    {
+                        "name": fname,
+                        "required": finfo.is_required(),
+                    }
+                )
+        items.append(
+            {
+                "name": t.name,
+                "description": (t.description or "").strip(),
+                "parameters": props,
+            }
+        )
+    return {"connected": True, "server_url": MCP_SERVER_URL, "tools": items}
+
+
+@runner_app.get("/api/agents/{agent_id}/tools")
+def api_list_custom_tools(agent_id: int, authorization: str | None = Header(default=None)):
+    """List custom HTTP/webhook tools attached to an agent profile."""
+    _check_sessions_key(authorization)
+    from backend.services.custom_tools_service import list_custom_tools
+
+    return list_custom_tools(agent_id)
+
+
+@runner_app.post("/api/agents/{agent_id}/tools")
+def api_create_custom_tool(agent_id: int, body: _CustomToolCreateBody, authorization: str | None = Header(default=None)):
+    """Create a custom HTTP/webhook tool for an agent profile."""
+    _check_sessions_key(authorization)
+    from backend.services.custom_tools_service import create_custom_tool
+
+    try:
+        return create_custom_tool(
+            agent_id,
+            name=body.name,
+            description=body.description,
+            url=body.url,
+            method=body.method,
+            headers=body.headers,
+            parameters=body.parameters,
+            timeout_seconds=body.timeout_seconds,
+            enabled=body.enabled,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.patch("/api/tools/{tool_id}")
+def api_update_custom_tool(tool_id: int, body: _CustomToolUpdateBody, authorization: str | None = Header(default=None)):
+    """Update or toggle a custom HTTP/webhook tool."""
+    _check_sessions_key(authorization)
+    from backend.services.custom_tools_service import update_custom_tool
+
+    try:
+        updated = update_custom_tool(
+            tool_id,
+            name=body.name,
+            description=body.description,
+            url=body.url,
+            method=body.method,
+            headers=body.headers,
+            parameters=body.parameters,
+            timeout_seconds=body.timeout_seconds,
+            enabled=body.enabled,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Custom tool not found")
+    return updated
+
+
+@runner_app.delete("/api/tools/{tool_id}")
+def api_delete_custom_tool(tool_id: int, authorization: str | None = Header(default=None)):
+    """Delete a custom HTTP/webhook tool."""
+    _check_sessions_key(authorization)
+    from backend.services.custom_tools_service import delete_custom_tool
+
+    if not delete_custom_tool(tool_id):
+        raise HTTPException(status_code=404, detail="Custom tool not found")
+    return {"ok": True}
+
+
+@runner_app.post("/api/tools/{tool_id}/test")
+async def api_test_custom_tool(tool_id: int, body: _CustomToolTestBody, authorization: str | None = Header(default=None)):
+    """Execute a custom HTTP/webhook tool immediately with sample arguments."""
+    _check_sessions_key(authorization)
+    from backend.services.custom_tools_service import execute_custom_tool, get_custom_tool
+
+    spec = get_custom_tool(tool_id)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="Custom tool not found")
+    return await execute_custom_tool(spec, body.arguments)
+
+
+# ---- Dashboard API (Phase 1: overview, bookings, callbacks, doctors & slots) ----
+class _CallbackStatusBody(_BaseModel):
+    status: str
+
+
+class _DepartmentBody(_BaseModel):
+    name: str
+
+
+class _DoctorBody(_BaseModel):
+    name: str
+    department_id: int
+
+
+class _SlotsBody(_BaseModel):
+    date: str
+    start_time: str = "09:00"
+    end_time: str = "12:00"
+    slot_minutes: int = 30
+
+
+@runner_app.get("/api/dashboard/overview")
+def api_dashboard_overview(authorization: str | None = Header(default=None)):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import get_overview
+
+    return get_overview()
+
+
+@runner_app.get("/api/bookings")
+def api_list_bookings(
+    status: str = "",
+    doctor_id: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import list_bookings
+
+    return list_bookings(status=status, doctor_id=doctor_id)
+
+
+@runner_app.patch("/api/bookings/{booking_id}/cancel")
+def api_cancel_booking(booking_id: int, authorization: str | None = Header(default=None)):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import cancel_booking
+
+    result = cancel_booking(booking_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return result
+
+
+@runner_app.patch("/api/callbacks/{callback_id}")
+def api_update_callback(
+    callback_id: int,
+    body: _CallbackStatusBody,
+    authorization: str | None = Header(default=None),
+):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import update_callback_status
+
+    try:
+        result = update_callback_status(callback_id, body.status)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if result is None:
+        raise HTTPException(status_code=404, detail="Callback request not found")
+    return result
+
+
+@runner_app.get("/api/doctors")
+def api_list_doctors(authorization: str | None = Header(default=None)):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import list_departments_and_doctors
+
+    return list_departments_and_doctors()
+
+
+@runner_app.post("/api/departments")
+def api_create_department(body: _DepartmentBody, authorization: str | None = Header(default=None)):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import create_department
+
+    try:
+        return create_department(body.name)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.post("/api/doctors")
+def api_create_doctor(body: _DoctorBody, authorization: str | None = Header(default=None)):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import create_doctor
+
+    try:
+        return create_doctor(body.name, body.department_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class _DoctorUpdateBody(_BaseModel):
+    name: str | None = None
+    department_id: int | None = None
+
+
+class _DoctorLeaveBody(_BaseModel):
+    start_date: str
+    end_date: str
+    reason: str = "On Leave"
+
+
+@runner_app.patch("/api/doctors/{doctor_id}")
+def api_update_doctor(doctor_id: int, body: _DoctorUpdateBody, authorization: str | None = Header(default=None)):
+    """Update a doctor's name or department."""
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import update_doctor
+
+    try:
+        updated = update_doctor(doctor_id, name=body.name, department_id=body.department_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+    return updated
+
+
+@runner_app.delete("/api/doctors/{doctor_id}")
+def api_delete_doctor(doctor_id: int, authorization: str | None = Header(default=None)):
+    """Delete a doctor (blocked if they have active scheduled appointments)."""
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import delete_doctor
+
+    try:
+        ok = delete_doctor(doctor_id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if not ok:
+        raise HTTPException(status_code=404, detail="Doctor not found")
+    return {"ok": True}
+
+
+@runner_app.post("/api/doctors/{doctor_id}/leaves")
+def api_add_doctor_leave(doctor_id: int, body: _DoctorLeaveBody, authorization: str | None = Header(default=None)):
+    """Mark a doctor as on leave for a date range."""
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import add_doctor_leave
+
+    try:
+        return add_doctor_leave(
+            doctor_id,
+            start_date=body.start_date,
+            end_date=body.end_date,
+            reason=body.reason,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.delete("/api/leaves/{leave_id}")
+def api_delete_doctor_leave(leave_id: int, authorization: str | None = Header(default=None)):
+    """Remove a doctor leave entry."""
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import delete_doctor_leave
+
+    if not delete_doctor_leave(leave_id):
+        raise HTTPException(status_code=404, detail="Leave entry not found")
+    return {"ok": True}
+
+
+@runner_app.post("/api/doctors/{doctor_id}/slots")
+def api_generate_slots(
+    doctor_id: int,
+    body: _SlotsBody,
+    authorization: str | None = Header(default=None),
+):
+    _check_sessions_key(authorization)
+    from backend.services.dashboard_service import generate_slots_for_date
+
+    try:
+        return generate_slots_for_date(
+            doctor_id=doctor_id,
+            date_str=body.date,
+            start_time=body.start_time,
+            end_time=body.end_time,
+            slot_minutes=body.slot_minutes,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
 
 # The languages callers are likely to speak. Gnani speech-to-text detects which one
 # is used in every sentence (2 to 4 codes). The ORDER matters: with Telugu first,
@@ -202,9 +1067,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     session = SessionCost(stt=stt)
     tts_counter = TTSUsageCounter(session)
 
-    # Plays the cached greeting. It sits after text to speech, so the greeting
-    # is not synthesized again on every call.
-    greeting = GreetingPlayer(voice=VOICE, sample_rate=AUDIO_OUT_SAMPLE_RATE, api_key=gnani_key)
+    # Plays the cached greeting (uses the active AgentProfile name/greeting if configured).
+    from backend.services.knowledge_service import get_active_agent
+
+    active_agent = get_active_agent()
+    call_greeting = (active_agent or {}).get("greeting_text") or GREETING_TEXT
+    call_voice = (active_agent or {}).get("voice") or VOICE
+    greeting = GreetingPlayer(voice=call_voice, sample_rate=AUDIO_OUT_SAMPLE_RATE, api_key=gnani_key, text=call_greeting)
 
     # Remembers the language of the caller's latest sentence. The graph reads it,
     # so the AI model answers in the same language.
@@ -332,6 +1201,25 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         caller["id"] = f"{raw_id}-{uuid.uuid4().hex[:10]}"
         await session.start(caller["id"])  # the session starts when Start is clicked
         graph_processor.set_participant_id(caller["id"])
+
+        # Verified LiveKit SIP Caller ID: pre-load returning patient so Mia skips asking for phone.
+        from backend.services.telephony import extract_caller_phone, lookup_returning_caller
+
+        sip_phone = extract_caller_phone(client)
+        if sip_phone:
+            returning = await asyncio.to_thread(lookup_returning_caller, sip_phone)
+            if returning:
+                logger.info("SIP returning caller recognized: {}", returning["patient_name"])
+                from backend.services.call_state_service import CallStateService
+
+                def _seed_state():
+                    with get_session() as db:
+                        CallStateService(db).update_state(caller["id"], **returning)
+
+                try:
+                    await asyncio.to_thread(_seed_state)
+                except Exception as error:  # noqa: BLE001
+                    logger.warning("Could not seed returning caller state ({}).", error)
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):

@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #f6f8f9;
+    color: #18222b;
+    overflow-x: hidden;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #c3ced6 transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: #c3ced6;
+    border-radius: 3px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: #9baab5;
+  }
+}
+
+@layer components {
+  .sheet {
+    background: #ffffff;
+    border: 1px solid #dce3e8;
+    border-radius: 6px;
+  }
+
+  /* Keep .glass-card mapped to the flat ledger sheet so every sub-page stays consistent */
+  .glass-card {
+    background: #ffffff;
+    border: 1px solid #dce3e8;
+    border-radius: 6px;
+    box-shadow: none;
+  }
+
+  .bg-grid-subtle {
+    background-color: #f6f8f9;
+    background-image: none;
+  }
+
+  .input-field {
+    @apply w-full rounded border border-[#DCE3E8] bg-white px-3 py-2 text-sm text-[#18222B] placeholder-[#8A98A5] outline-none transition-colors focus:border-[#0F6E6E] focus:ring-1 focus:ring-[#0F6E6E];
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded bg-[#0F6E6E] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#0B5858] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded border border-[#DCE3E8] bg-white px-3.5 py-2 text-sm font-medium text-[#18222B] transition-colors hover:border-[#0F6E6E] hover:text-[#0F6E6E] disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded border border-[#E6C5C5] bg-[#FDF5F5] px-3 py-1.5 text-xs font-medium text-[#A82A2A] transition-colors hover:bg-[#F9EAEA] disabled:cursor-not-allowed disabled:opacity-45;
+  }
+}

@@ -1,0 +1,328 @@
+"""Dashboard CRUD & analytics service: overview KPIs, bookings, callbacks, doctors & slots."""
+from datetime import datetime, time, timedelta
+
+from backend.agents.directory import invalidate_directory_cache
+from backend.db.connection import get_session
+from backend.models.appointments import Appointment
+from backend.models.callback_request import CallbackRequest
+from backend.models.departments import Department
+from backend.models.doctor_leaves import DoctorLeaves
+from backend.models.doctor_slot import DoctorSlot
+from backend.models.doctors import Doctor
+from backend.models.patients import Patient
+from backend.models.voice_session import VoiceSession
+from backend.services.appointment_service import AppointmentService
+from backend.services.hospital_clock import hospital_today
+
+
+def _parse_hhmm(value: str) -> time:
+    return datetime.strptime((value or "").strip(), "%H:%M").time()
+
+
+def get_overview() -> dict:
+    today = hospital_today()
+    with get_session() as db:
+        all_appts = db.query(Appointment).all()
+        scheduled = [a for a in all_appts if a.status == "Scheduled"]
+        today_bookings = sum(1 for a in scheduled if a.appointment_date.date() == today)
+        pending_callbacks = (
+            db.query(CallbackRequest).filter(CallbackRequest.status == "pending").count()
+        )
+        sessions = db.query(VoiceSession).all()
+        total_cost = round(sum(float(s.total_rupees or 0.0) for s in sessions), 2)
+        return {
+            "today_bookings": today_bookings,
+            "scheduled_bookings": len(scheduled),
+            "pending_callbacks": pending_callbacks,
+            "total_calls": len(sessions),
+            "total_rupees": total_cost,
+        }
+
+
+def list_bookings(status: str = "", doctor_id: int | None = None, limit: int = 100) -> list[dict]:
+    with get_session() as db:
+        query = (
+            db.query(Appointment, Patient, Doctor, Department)
+            .join(Patient, Patient.id == Appointment.patient_id)
+            .join(Doctor, Doctor.id == Appointment.doctor_id)
+            .join(Department, Department.id == Doctor.department_id)
+        )
+        if status:
+            query = query.filter(Appointment.status == status)
+        if doctor_id is not None:
+            query = query.filter(Appointment.doctor_id == doctor_id)
+        rows = query.order_by(Appointment.id.desc()).limit(limit).all()
+        return [
+            {
+                "id": a.id,
+                "doctor_id": d.id,
+                "patient_name": p.name,
+                "patient_phone": p.phone_number,
+                "doctor_name": d.name,
+                "department_name": dept.name,
+                "appointment_date": a.appointment_date.isoformat(),
+                "slot_id": a.slot_id,
+                "status": a.status,
+            }
+            for a, p, d, dept in rows
+        ]
+
+
+def cancel_booking(booking_id: int) -> dict | None:
+    with get_session() as db:
+        appt = AppointmentService(db).cancel_appointment(booking_id)
+        if appt is None:
+            return None
+        return {"id": appt.id, "status": appt.status, "slot_id": appt.slot_id}
+
+
+def update_callback_status(callback_id: int, status: str) -> dict | None:
+    if status not in ("pending", "completed"):
+        raise ValueError("status must be 'pending' or 'completed'")
+    with get_session() as db:
+        row = db.get(CallbackRequest, callback_id)
+        if row is None:
+            return None
+        row.status = status
+        db.commit()
+        return {"id": row.id, "status": row.status}
+
+
+def list_departments_and_doctors() -> dict:
+    today = hospital_today()
+    with get_session() as db:
+        depts = db.query(Department).order_by(Department.name).all()
+        doctors = db.query(Doctor).order_by(Doctor.name).all()
+        slots = (
+            db.query(DoctorSlot)
+            .filter(DoctorSlot.date >= today, DoctorSlot.status == "available")
+            .all()
+        )
+        slot_counts: dict[int, int] = {}
+        for s in slots:
+            slot_counts[s.doctor_id] = slot_counts.get(s.doctor_id, 0) + 1
+
+        appts = db.query(Appointment).filter(Appointment.status == "Scheduled").all()
+        appt_counts: dict[int, int] = {}
+        for a in appts:
+            appt_counts[a.doctor_id] = appt_counts.get(a.doctor_id, 0) + 1
+
+        leaves = (
+            db.query(DoctorLeaves)
+            .filter(DoctorLeaves.end_date >= today)
+            .order_by(DoctorLeaves.start_date)
+            .all()
+        )
+        leaves_map: dict[int, list[dict]] = {}
+        on_leave_today: set[int] = set()
+        for lv in leaves:
+            leaves_map.setdefault(lv.doctor_id, []).append(
+                {
+                    "id": lv.id,
+                    "start_date": lv.start_date.isoformat(),
+                    "end_date": lv.end_date.isoformat(),
+                    "reason": lv.reason,
+                }
+            )
+            if lv.start_date <= today <= lv.end_date:
+                on_leave_today.add(lv.doctor_id)
+
+        dept_map = {d.id: d.name for d in depts}
+        return {
+            "departments": [{"id": d.id, "name": d.name} for d in depts],
+            "doctors": [
+                {
+                    "id": doc.id,
+                    "name": doc.name,
+                    "department_id": doc.department_id,
+                    "department_name": dept_map.get(doc.department_id, ""),
+                    "available_slots": slot_counts.get(doc.id, 0),
+                    "scheduled_appointments": appt_counts.get(doc.id, 0),
+                    "on_leave_today": doc.id in on_leave_today,
+                    "leaves": leaves_map.get(doc.id, []),
+                }
+                for doc in doctors
+            ],
+        }
+
+
+def update_doctor(
+    doctor_id: int,
+    *,
+    name: str | None = None,
+    department_id: int | None = None,
+) -> dict | None:
+    with get_session() as db:
+        doc = db.get(Doctor, doctor_id)
+        if doc is None:
+            return None
+        if name is not None:
+            clean = name.strip()
+            if not clean:
+                raise ValueError("Doctor name cannot be empty.")
+            doc.name = clean
+        if department_id is not None:
+            dept = db.get(Department, department_id)
+            if dept is None:
+                raise LookupError("Department not found.")
+            doc.department_id = department_id
+        db.commit()
+        dept = db.get(Department, doc.department_id)
+        invalidate_directory_cache()
+        return {
+            "id": doc.id,
+            "name": doc.name,
+            "department_id": doc.department_id,
+            "department_name": dept.name if dept else "",
+        }
+
+
+def delete_doctor(doctor_id: int) -> bool:
+    with get_session() as db:
+        doc = db.get(Doctor, doctor_id)
+        if doc is None:
+            return False
+        scheduled_count = (
+            db.query(Appointment)
+            .filter(Appointment.doctor_id == doctor_id, Appointment.status == "Scheduled")
+            .count()
+        )
+        if scheduled_count > 0:
+            raise ValueError(
+                f"Cannot delete doctor with {scheduled_count} scheduled appointment(s). Cancel or reschedule them first."
+            )
+        db.query(DoctorLeaves).filter(DoctorLeaves.doctor_id == doctor_id).delete()
+        db.query(DoctorSlot).filter(DoctorSlot.doctor_id == doctor_id).delete()
+        db.query(Appointment).filter(Appointment.doctor_id == doctor_id).delete()
+        db.delete(doc)
+        db.commit()
+        invalidate_directory_cache()
+        return True
+
+
+def add_doctor_leave(
+    doctor_id: int,
+    *,
+    start_date: str,
+    end_date: str,
+    reason: str = "On Leave",
+) -> dict:
+    s_date = datetime.strptime((start_date or "").strip(), "%Y-%m-%d").date()
+    e_date = datetime.strptime((end_date or start_date or "").strip(), "%Y-%m-%d").date()
+    if e_date < s_date:
+        raise ValueError("end_date cannot be before start_date.")
+    clean_reason = (reason or "On Leave").strip() or "On Leave"
+
+    with get_session() as db:
+        if db.get(Doctor, doctor_id) is None:
+            raise LookupError("Doctor not found.")
+        row = DoctorLeaves(
+            doctor_id=doctor_id,
+            start_date=s_date,
+            end_date=e_date,
+            reason=clean_reason,
+        )
+        db.add(row)
+        db.commit()
+        invalidate_directory_cache()
+        return {
+            "id": row.id,
+            "doctor_id": row.doctor_id,
+            "start_date": row.start_date.isoformat(),
+            "end_date": row.end_date.isoformat(),
+            "reason": row.reason,
+        }
+
+
+def delete_doctor_leave(leave_id: int) -> bool:
+    with get_session() as db:
+        row = db.get(DoctorLeaves, leave_id)
+        if row is None:
+            return False
+        db.delete(row)
+        db.commit()
+        invalidate_directory_cache()
+        return True
+
+
+def create_department(name: str) -> dict:
+    clean = (name or "").strip()
+    if not clean:
+        raise ValueError("Department name is required")
+    with get_session() as db:
+        existing = db.query(Department).filter(Department.name.ilike(clean)).first()
+        if existing is not None:
+            return {"id": existing.id, "name": existing.name}
+        dept = Department(name=clean)
+        db.add(dept)
+        db.commit()
+        invalidate_directory_cache()
+        return {"id": dept.id, "name": dept.name}
+
+
+def create_doctor(name: str, department_id: int) -> dict:
+    clean = (name or "").strip()
+    if not clean:
+        raise ValueError("Doctor name is required")
+    with get_session() as db:
+        dept = db.get(Department, department_id)
+        if dept is None:
+            raise LookupError("Department not found")
+        doc = Doctor(name=clean, department_id=department_id)
+        db.add(doc)
+        db.commit()
+        invalidate_directory_cache()
+        return {
+            "id": doc.id,
+            "name": doc.name,
+            "department_id": doc.department_id,
+            "department_name": dept.name,
+        }
+
+
+def generate_slots_for_date(
+    doctor_id: int,
+    date_str: str,
+    start_time: str = "09:00",
+    end_time: str = "12:00",
+    slot_minutes: int = 30,
+) -> dict:
+    if slot_minutes < 5 or slot_minutes > 240:
+        raise ValueError("slot_minutes must be between 5 and 240")
+    target_date = datetime.strptime((date_str or "").strip(), "%Y-%m-%d").date()
+    start_t = _parse_hhmm(start_time)
+    end_t = _parse_hhmm(end_time)
+    start_dt = datetime.combine(target_date, start_t)
+    end_dt = datetime.combine(target_date, end_t)
+    if end_dt <= start_dt:
+        raise ValueError("end_time must be after start_time")
+
+    with get_session() as db:
+        if db.get(Doctor, doctor_id) is None:
+            raise LookupError("Doctor not found")
+        existing = {
+            s.start_time
+            for s in db.query(DoctorSlot)
+            .filter(DoctorSlot.doctor_id == doctor_id, DoctorSlot.date == target_date)
+            .all()
+        }
+        created = 0
+        cursor = start_dt
+        step = timedelta(minutes=slot_minutes)
+        while cursor + step <= end_dt:
+            t_start = cursor.time()
+            t_end = (cursor + step).time()
+            if t_start not in existing:
+                db.add(
+                    DoctorSlot(
+                        doctor_id=doctor_id,
+                        date=target_date,
+                        start_time=t_start,
+                        end_time=t_end,
+                        status="available",
+                    )
+                )
+                created += 1
+            cursor += step
+        db.commit()
+        return {"doctor_id": doctor_id, "date": date_str, "created": created}

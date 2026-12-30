@@ -1,8 +1,10 @@
 from datetime import datetime
 
 from backend.db.connection import get_session
+from backend.models.patients import Patient
 from backend.services.appointment_service import AppointmentService
 from backend.services.hospital_clock import day_name, hospital_today, past_date_message
+from backend.services.notifications import notify_appointment_event
 
 DATE_FORMATS = ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d")
 
@@ -79,7 +81,18 @@ def register_appointment_tools(mcp):
             if appointment is None:  # taken by another caller a moment ago
                 return {"success": False, "message": SLOT_MESSAGES["slot_taken"]}
             # The slot is now occupied: it no longer shows in list_available_slots.
-            return {"success": True, "appointment": _appointment_dict(appointment)}
+            info = _appointment_dict(appointment)
+            patient = db.get(Patient, patient_id)
+            notify_appointment_event(
+                "booked",
+                appointment_id=appointment.id,
+                patient_id=patient_id,
+                doctor_id=doctor_id,
+                appointment_date=info["appointment_date"],
+                patient_phone=(patient.phone_number if patient else ""),
+                message=f"Confirmed: appointment #{appointment.id} booked for {info['day']}.",
+            )
+            return {"success": True, "appointment": info}
 
     @mcp.tool()
     def get_patient_appointments(patient_id: int):
@@ -99,6 +112,16 @@ def register_appointment_tools(mcp):
             appointment = AppointmentService(db).cancel_appointment(appointment_id)
             if appointment is None:
                 return {"success": False, "message": "Appointment not found."}
+            patient = db.get(Patient, appointment.patient_id)
+            notify_appointment_event(
+                "cancelled",
+                appointment_id=appointment.id,
+                patient_id=appointment.patient_id,
+                doctor_id=appointment.doctor_id,
+                appointment_date=appointment.appointment_date.isoformat(),
+                patient_phone=(patient.phone_number if patient else ""),
+                message=f"Your appointment #{appointment.id} has been cancelled.",
+            )
             return {"success": True, "status": appointment.status}
 
     @mcp.tool()
@@ -130,7 +153,19 @@ def register_appointment_tools(mcp):
             if not result["ok"]:
                 message = RESCHEDULE_ERRORS.get(result["reason"], "Could not reschedule.")
                 return {"success": False, "message": message}
+            info = _appointment_dict(result["appointment"])
+            appt = result["appointment"]
+            patient = db.get(Patient, appt.patient_id)
+            notify_appointment_event(
+                "rescheduled",
+                appointment_id=appt.id,
+                patient_id=appt.patient_id,
+                doctor_id=appt.doctor_id,
+                appointment_date=info["appointment_date"],
+                patient_phone=(patient.phone_number if patient else ""),
+                message=f"Updated: appointment #{appt.id} moved to {info['day']}.",
+            )
             return {
                 "success": True,
-                "appointment": _appointment_dict(result["appointment"]),
+                "appointment": info,
             }

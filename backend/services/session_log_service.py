@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from backend.models.voice_session import SessionTurn, VoiceSession
+from backend.services.call_analytics import analyze_session
 
 # SessionTurn columns that come straight from a turn dict (see TurnRecord.to_dict).
 TURN_FIELDS = (
@@ -60,6 +61,16 @@ class SessionLogService:
         session.total_rupees = summary["total_rupees"]
         if ended:
             session.ended_at = _now()
+            turns = (
+                self.db.query(SessionTurn)
+                .filter(SessionTurn.session_id == session_id)
+                .order_by(SessionTurn.number)
+                .all()
+            )
+            analytics = analyze_session([self._turn_dict(t) for t in turns])
+            session.outcome = analytics["outcome"]
+            session.summary = analytics["summary"]
+            session.sentiment = analytics["sentiment"]
         self.db.commit()
 
     def list_sessions(self, limit: int = 50) -> list[dict]:
@@ -119,6 +130,9 @@ class SessionLogService:
             "tts": {"characters": s.tts_characters, "rupees": s.tts_rupees},
             "stt": {"seconds_sent": s.stt_seconds_sent, "rupees": s.stt_rupees},
             "total_rupees": s.total_rupees,
+            "outcome": s.outcome or "",
+            "summary": s.summary or "",
+            "sentiment": s.sentiment or "",
         }
 
     @staticmethod
