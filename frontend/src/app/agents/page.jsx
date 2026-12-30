@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Pencil, Trash2, Check, X, Plus, PhoneCall } from "lucide-react";
+import { Pencil, Trash2, Check, X, Plus, PhoneCall, Volume2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import CustomToolsPanel from "@/components/CustomToolsPanel";
@@ -25,6 +25,9 @@ export default function AgentsPage() {
   const [businessType, setBusinessType] = useState("hospital");
   const [greetingText, setGreetingText] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [voice, setVoice] = useState("Avinash");
+  const [voices, setVoices] = useState(["Avinash"]);
+  const [previewing, setPreviewing] = useState(false);
   const [savingAgent, setSavingAgent] = useState(false);
 
   // Add KB form
@@ -70,6 +73,11 @@ export default function AgentsPage() {
 
   useEffect(() => {
     loadAgents();
+    apiFetch("/api/voices")
+      .then((d) => {
+        if (Array.isArray(d?.voices) && d.voices.length) setVoices(d.voices);
+      })
+      .catch(() => {});
   }, [loadAgents]);
 
   useEffect(() => {
@@ -84,6 +92,7 @@ export default function AgentsPage() {
     setBusinessType("hospital");
     setGreetingText("");
     setInstructions("");
+    setVoice("Avinash");
   };
 
   const startEditAgent = (agent) => {
@@ -93,6 +102,37 @@ export default function AgentsPage() {
     setBusinessType(agent.business_type || "hospital");
     setGreetingText(agent.greeting_text || "");
     setInstructions(agent.custom_instructions || "");
+    setVoice(agent.voice || "Avinash");
+  };
+
+  const handlePreviewVoice = async () => {
+    setPreviewing(true);
+    try {
+      const token = localStorage.getItem("carevoice-auth-token") || "";
+      const res = await fetch("/api/voices/preview", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          voice,
+          text:
+            greetingText.trim() ||
+            `Hello! Thank you for calling ${businessName || "our clinic"}. I'm ${agentName || "your receptionist"}. How can I help you today?`,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch (err) {
+      toast(`Could not preview voice: ${err.message}`, "error");
+    } finally {
+      setPreviewing(false);
+    }
   };
 
   const handleSaveAgent = async (e) => {
@@ -117,6 +157,7 @@ export default function AgentsPage() {
             business_type: businessType,
             greeting_text: nextGreeting,
             custom_instructions: nextInstructions,
+            voice,
           }),
         });
         toast(`Saved changes to ${updated.agent_name}.`, "success");
@@ -131,6 +172,7 @@ export default function AgentsPage() {
             business_type: businessType,
             greeting_text: greetingText,
             custom_instructions: instructions,
+            voice,
             activate: true,
           }),
         });
@@ -292,7 +334,7 @@ export default function AgentsPage() {
                           )}
                         </div>
                         <div className="truncate text-xs text-[#566573]">
-                          {agent.business_name} · {agent.business_type}
+                          {agent.business_name} · {agent.business_type} · {agent.voice || "Avinash"}
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
@@ -387,6 +429,38 @@ export default function AgentsPage() {
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                Voice
+              </label>
+              <div className="flex gap-2">
+                <select
+                  className="input-field flex-1"
+                  value={voice}
+                  onChange={(e) => setVoice(e.target.value)}
+                >
+                  {voices.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handlePreviewVoice}
+                  disabled={previewing}
+                  className="btn-secondary shrink-0 px-3 text-xs"
+                  title="Play voice preview"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  {previewing ? "Playing…" : "Preview"}
+                </button>
+              </div>
+              <p className="mt-1 text-xs text-[#566573]">
+                Applies to both the greeting and live call replies.
+              </p>
             </div>
 
             <div>

@@ -46,7 +46,6 @@ export async function apiFetch(path, options = {}) {
     ...(options.headers || {}),
   };
 
-  // Default 15s request timeout unless caller supplies its own AbortSignal.
   const controller = !options.signal ? new AbortController() : null;
   const timeoutId = controller ? setTimeout(() => controller.abort(), 15000) : null;
 
@@ -61,9 +60,7 @@ export async function apiFetch(path, options = {}) {
       try {
         const data = await response.json();
         if (data?.detail) message = data.detail;
-      } catch {
-        // ignore non-JSON error
-      }
+      } catch {}
       const err = new Error(message);
       err.status = response.status;
       throw err;

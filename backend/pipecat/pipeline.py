@@ -13,14 +13,19 @@ caller connects (see greeting.py), so it starts at once and costs nothing per ca
 """
 
 import asyncio
+import hashlib
 import os
 import secrets
+import time
 import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Header, HTTPException
+from fastapi import Header, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from loguru import logger
+from pydantic import BaseModel as _BaseModel
+from starlette.middleware.gzip import GZipMiddleware
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
@@ -97,27 +102,19 @@ def _check_sessions_key(authorization: str | None):
     raise HTTPException(status_code=401, detail="Please sign in or provide a valid sessions key")
 
 
-# Expose timing/auth headers & compress JSON responses for faster UI loads.
-from fastapi import Request
-from starlette.middleware.gzip import GZipMiddleware
-
+# Middleware: gzip compression, per-IP rate limits, security headers, response timing, and ETags.
 runner_app.add_middleware(GZipMiddleware, minimum_size=500)
 
 _rate_buckets: dict[str, list[float]] = {}
-_AUTH_RATE_LIMIT = 20  # max login/register attempts per IP per 60s
-_API_RATE_LIMIT = 240  # max API requests per IP per 60s
+_AUTH_RATE_LIMIT = 20
+_API_RATE_LIMIT = 240
 
 
 @runner_app.middleware("http")
 async def _security_and_perf_middleware(request: Request, call_next):
-    import hashlib
-    import time as _time
-    from fastapi.responses import JSONResponse, Response
-
     path = request.url.path
-    now = _time.monotonic()
+    now = time.monotonic()
 
-    # Lightweight sliding-window rate limiting on /api/*
     if path.startswith("/api/"):
         client_ip = request.client.host if request.client else "unknown"
         is_auth = path in ("/api/auth/login", "/api/auth/register")
@@ -132,18 +129,16 @@ async def _security_and_perf_middleware(request: Request, call_next):
         hits.append(now)
         _rate_buckets[bucket_key] = hits
 
-    started = _time.perf_counter()
+    started = time.perf_counter()
     response = await call_next(request)
-    elapsed_ms = round((_time.perf_counter() - started) * 1000, 1)
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
 
-    # Standard security & timing headers
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "microphone=(self), camera=()")
     response.headers["X-Response-Time-Ms"] = str(elapsed_ms)
 
-    # ETag / 304 support for read-only list endpoints (skips resending unchanged JSON)
     if request.method == "GET" and response.status_code == 200 and path in ("/api/doctors", "/api/sessions"):
         body_chunks = []
         async for chunk in response.body_iterator:
@@ -168,6 +163,48 @@ async def _security_and_perf_middleware(request: Request, call_next):
         )
 
     return response
+
+
+@runner_app.get("/api/voices")
+def api_list_voices(authorization: str | None = Header(default=None)):
+    """Return all Gnani timbre-v3.0 voices supported by TTS."""
+    _check_sessions_key(authorization)
+    from pipecat_gnani import TIMBRE_V30_VOICES
+
+    return {"default": VOICE, "voices": sorted(TIMBRE_V30_VOICES)}
+
+
+class _VoicePreviewBody(_BaseModel):
+    voice: str
+    text: str = "Hello, thank you for calling. How can I help you today?"
+
+
+@runner_app.post("/api/voices/preview")
+def api_preview_voice(body: _VoicePreviewBody, authorization: str | None = Header(default=None)):
+    """Return a cached WAV preview clip for a selected Gnani voice."""
+    _check_sessions_key(authorization)
+    import io
+    import wave
+    from pipecat_gnani import TIMBRE_V30_VOICES
+
+    voice = (body.voice or VOICE).strip()
+    if voice not in TIMBRE_V30_VOICES:
+        raise HTTPException(status_code=400, detail=f"Unsupported voice: {voice}")
+    gnani_key = os.getenv("GNANI_API_KEY", "").strip()
+    if not gnani_key:
+        raise HTTPException(status_code=503, detail="GNANI_API_KEY is not configured")
+
+    sample = (body.text or "").strip()[:160] or "Hello, thank you for calling. How can I help you today?"
+    from backend.pipecat.greeting import load_greeting_audio
+
+    pcm = load_greeting_audio(sample, voice, AUDIO_OUT_SAMPLE_RATE, gnani_key)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(AUDIO_OUT_SAMPLE_RATE)
+        wf.writeframes(pcm)
+    return Response(content=buf.getvalue(), media_type="audio/wav")
 
 
 @runner_app.get("/api/sessions")
@@ -221,9 +258,6 @@ def trigger_reminders(days_ahead: int = 1, authorization: str | None = Header(de
 
 
 # ---- Per-clinic Integration Settings API (Inbound / Outbound / WhatsApp) ----
-from pydantic import BaseModel as _BaseModel
-
-
 class _IntegrationSaveBody(_BaseModel):
     enabled: bool = False
     config: dict = {}
@@ -1061,11 +1095,17 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                 format="codemix",
             ),
         )
+    from backend.services.knowledge_service import get_active_agent
+
+    active_agent = get_active_agent()
+    call_greeting = (active_agent or {}).get("greeting_text") or GREETING_TEXT
+    call_voice = (active_agent or {}).get("voice") or VOICE
+
     tts = GnaniTTSService(
         api_key=gnani_key,
         settings=GnaniTTSService.Settings(
             model="timbre-v3.0",
-            voice=VOICE,
+            voice=call_voice,
             language="auto",  # speak the language the reply text is written in
         ),
     )
@@ -1074,12 +1114,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
     session = SessionCost(stt=stt)
     tts_counter = TTSUsageCounter(session)
 
-    # Plays the cached greeting (uses the active AgentProfile name/greeting if configured).
-    from backend.services.knowledge_service import get_active_agent
-
-    active_agent = get_active_agent()
-    call_greeting = (active_agent or {}).get("greeting_text") or GREETING_TEXT
-    call_voice = (active_agent or {}).get("voice") or VOICE
+    # Plays the cached greeting using the active agent's greeting text and voice.
     greeting = GreetingPlayer(voice=call_voice, sample_rate=AUDIO_OUT_SAMPLE_RATE, api_key=gnani_key, text=call_greeting)
 
     # Remembers the language of the caller's latest sentence. The graph reads it,
