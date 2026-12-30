@@ -73,14 +73,18 @@ class SessionLogService:
             session.sentiment = analytics["sentiment"]
         self.db.commit()
 
-    def list_sessions(self, limit: int = 50) -> list[dict]:
+    def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict]:
         sessions = (
             self.db.query(VoiceSession)
             .order_by(VoiceSession.id.desc())
-            .limit(limit)
+            .offset(max(0, offset))
+            .limit(max(1, min(limit, 200)))
             .all()
         )
         return [self._session_dict(s) for s in sessions]
+
+    def count_sessions(self) -> int:
+        return self.db.query(VoiceSession).count()
 
     def get_session(self, session_id: int) -> dict | None:
         """The session with all its responses, oldest first."""

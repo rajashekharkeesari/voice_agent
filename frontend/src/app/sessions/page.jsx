@@ -11,6 +11,9 @@ import {
   formatSeconds,
 } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
+import Pagination from "@/components/Pagination";
+
+const SESSIONS_PAGE_SIZE = 20;
 
 const LATENCY_STEPS = [
   ["end_to_end_ms", "End-to-end"],
@@ -119,6 +122,8 @@ function LatencyStrip({ times = {}, title }) {
 
 export default function SessionsPage() {
   const [sessions, setSessions] = useState([]);
+  const [totalSessions, setTotalSessions] = useState(0);
+  const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [loadingList, setLoadingList] = useState(true);
@@ -157,13 +162,23 @@ export default function SessionsPage() {
     }
   }, []);
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async (targetPage = 1) => {
     setLoadingList(true);
     setError("");
+    const offset = (targetPage - 1) * SESSIONS_PAGE_SIZE;
     try {
-      const data = await apiFetch("/api/sessions");
-      const list = Array.isArray(data) ? data : [];
+      const data = await apiFetch(
+        `/api/sessions?limit=${SESSIONS_PAGE_SIZE}&offset=${offset}&paginated=true`,
+      );
+      const list = Array.isArray(data?.items)
+        ? data.items
+        : Array.isArray(data)
+          ? data
+          : [];
+      const total = typeof data?.total === "number" ? data.total : list.length;
       setSessions(list);
+      setTotalSessions(total);
+      setPage(targetPage);
       if (list.length > 0) {
         openSession(list[0].id);
       } else {
@@ -178,7 +193,7 @@ export default function SessionsPage() {
   }, [openSession]);
 
   useEffect(() => {
-    loadList();
+    loadList(1);
   }, [loadList]);
 
   const filtered = useMemo(() => {
@@ -207,7 +222,7 @@ export default function SessionsPage() {
         </div>
         <button
           type="button"
-          onClick={loadList}
+          onClick={() => loadList(page)}
           disabled={loadingList}
           className="btn-secondary"
         >
@@ -291,6 +306,14 @@ export default function SessionsPage() {
               })
             )}
           </div>
+          <Pagination
+            page={page}
+            pageSize={SESSIONS_PAGE_SIZE}
+            total={totalSessions}
+            onPageChange={(next) => loadList(next)}
+            disabled={loadingList}
+            compact
+          />
         </section>
 
         {/* Right: Call Detail & Transcript (independent scroll) */}

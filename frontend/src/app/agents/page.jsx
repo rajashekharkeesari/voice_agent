@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Pencil, Trash2, Check, X, Plus, PhoneCall, Volume2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
-import CustomToolsPanel from "@/components/CustomToolsPanel";
+
+const CustomToolsPanel = dynamic(() => import("@/components/CustomToolsPanel"), {
+  ssr: false,
+  loading: () => (
+    <p className="py-8 text-center text-xs text-[#566573]">Loading tools…</p>
+  ),
+});
 
 const BUSINESS_TYPES = ["hospital", "clinic", "dental", "salon", "service"];
 const KB_CATEGORIES = ["faq", "pricing", "insurance", "directions", "prep", "policy"];

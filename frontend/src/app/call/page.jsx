@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { PipecatClient, RTVIEvent } from "@pipecat-ai/client-js";
-import { LiveKitTransport } from "@pipecat-ai/livekit-transport";
+import dynamic from "next/dynamic";
 import {
   Phone,
   PhoneOff,
@@ -21,8 +20,8 @@ import {
   SlidersHorizontal,
   UserRoundCheck,
 } from "lucide-react";
-import VoiceOrb from "@/components/VoiceOrb";
-import WaveformBars from "@/components/WaveformBars";
+const VoiceOrb = dynamic(() => import("@/components/VoiceOrb"), { ssr: false });
+const WaveformBars = dynamic(() => import("@/components/WaveformBars"), { ssr: false });
 import { useToast } from "@/components/ToastProvider";
 import { apiFetch, apiUrl, formatDuration, formatNumber, formatRupees } from "@/lib/api";
 
@@ -136,70 +135,86 @@ export default function TestCallPage() {
   }, []);
 
   useEffect(() => {
-    const client = new PipecatClient({
-      transport: new LiveKitTransport({
-        audioCaptureDefaults: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      }),
-      enableMic: true,
-      enableCam: false,
-      callbacks: {
-        onConnected: () => setCallState("connecting"),
-        onBotReady: () => {
-          setCallState("connected");
-          setConnected(true);
-        },
-        onDisconnected: () => {
-          setConnected(false);
-          setBusy(false);
-          setCallState("idle");
-          setAudioLevel(0);
-          setCostEnded(true);
-          liveUserIdRef.current = null;
-          liveBotIdRef.current = null;
-        },
-        onBotLlmStarted: () => {
-          liveBotIdRef.current = null;
-        },
-        onBotStartedSpeaking: () => setCallState("speaking"),
-        onBotStoppedSpeaking: () => setCallState("connected"),
-        onUserStartedSpeaking: () => {
-          liveBotIdRef.current = null;
-        },
-        onUserTranscript: appendUserTranscript,
-        onBotOutput: appendBotOutput,
-        onServerMessage: (data) => {
-          if (data?.type === "session-cost") {
-            setCost(data);
-            setCostEnded(false);
-          }
-        },
-        onLocalAudioLevel: (level) => setAudioLevel(level),
-        onError: (err) => {
-          console.error("[pipecat error]", err);
-          setCallState("error");
-          toast("Voice connection error — see browser console.", "error");
-        },
-      },
-    });
+    let cancelled = false;
+    let client = null;
 
-    client.on(RTVIEvent.TrackStarted, (track, participant) => {
-      if (participant?.local || track.kind !== "audio" || !botAudioRef.current) return;
-      botAudioRef.current.srcObject = new MediaStream([track]);
-      botAudioRef.current.play().catch((e) => console.warn("Audio playback blocked:", e));
-    });
+    Promise.all([
+      import("@pipecat-ai/client-js"),
+      import("@pipecat-ai/livekit-transport"),
+    ])
+      .then(([{ PipecatClient, RTVIEvent }, { LiveKitTransport }]) => {
+        if (cancelled) return;
+        client = new PipecatClient({
+          transport: new LiveKitTransport({
+            audioCaptureDefaults: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          }),
+          enableMic: true,
+          enableCam: false,
+          callbacks: {
+            onConnected: () => setCallState("connecting"),
+            onBotReady: () => {
+              setCallState("connected");
+              setConnected(true);
+            },
+            onDisconnected: () => {
+              setConnected(false);
+              setBusy(false);
+              setCallState("idle");
+              setAudioLevel(0);
+              setCostEnded(true);
+              liveUserIdRef.current = null;
+              liveBotIdRef.current = null;
+            },
+            onBotLlmStarted: () => {
+              liveBotIdRef.current = null;
+            },
+            onBotStartedSpeaking: () => setCallState("speaking"),
+            onBotStoppedSpeaking: () => setCallState("connected"),
+            onUserStartedSpeaking: () => {
+              liveBotIdRef.current = null;
+            },
+            onUserTranscript: appendUserTranscript,
+            onBotOutput: appendBotOutput,
+            onServerMessage: (data) => {
+              if (data?.type === "session-cost") {
+                setCost(data);
+                setCostEnded(false);
+              }
+            },
+            onLocalAudioLevel: (level) => setAudioLevel(level),
+            onError: (err) => {
+              console.error("[pipecat error]", err);
+              setCallState("error");
+              toast("Voice connection error — see browser console.", "error");
+            },
+          },
+        });
 
-    pcClientRef.current = client;
+        client.on(RTVIEvent.TrackStarted, (track, participant) => {
+          if (participant?.local || track.kind !== "audio" || !botAudioRef.current) return;
+          botAudioRef.current.srcObject = new MediaStream([track]);
+          botAudioRef.current.play().catch((e) => console.warn("Audio playback blocked:", e));
+        });
+
+        pcClientRef.current = client;
+      })
+      .catch((err) => {
+        console.error("Failed to load voice SDK:", err);
+        toast("Could not load voice SDK.", "error");
+      });
 
     return () => {
+      cancelled = true;
       try {
-        client.disconnect();
+        client?.disconnect();
       } catch {
         // ignore cleanup error
       }
+      pcClientRef.current = null;
     };
   }, [appendBotOutput, appendUserTranscript, toast]);
 

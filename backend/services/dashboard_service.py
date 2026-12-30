@@ -39,7 +39,12 @@ def get_overview() -> dict:
         }
 
 
-def list_bookings(status: str = "", doctor_id: int | None = None, limit: int = 100) -> list[dict]:
+def list_bookings(
+    status: str = "",
+    doctor_id: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict]:
     with get_session() as db:
         query = (
             db.query(Appointment, Patient, Doctor, Department)
@@ -51,7 +56,12 @@ def list_bookings(status: str = "", doctor_id: int | None = None, limit: int = 1
             query = query.filter(Appointment.status == status)
         if doctor_id is not None:
             query = query.filter(Appointment.doctor_id == doctor_id)
-        rows = query.order_by(Appointment.id.desc()).limit(limit).all()
+        rows = (
+            query.order_by(Appointment.id.desc())
+            .offset(max(0, offset))
+            .limit(max(1, min(limit, 200)))
+            .all()
+        )
         return [
             {
                 "id": a.id,
@@ -66,6 +76,16 @@ def list_bookings(status: str = "", doctor_id: int | None = None, limit: int = 1
             }
             for a, p, d, dept in rows
         ]
+
+
+def count_bookings(status: str = "", doctor_id: int | None = None) -> int:
+    with get_session() as db:
+        query = db.query(Appointment)
+        if status:
+            query = query.filter(Appointment.status == status)
+        if doctor_id is not None:
+            query = query.filter(Appointment.doctor_id == doctor_id)
+        return query.count()
 
 
 def cancel_booking(booking_id: int) -> dict | None:

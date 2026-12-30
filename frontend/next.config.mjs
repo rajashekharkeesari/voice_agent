@@ -6,6 +6,11 @@ const isStaticExport = process.env.STATIC_EXPORT === "1";
 const nextConfig = {
   reactStrictMode: true,
   devIndicators: false,
+  compress: true,
+  productionBrowserSourceMaps: false,
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
   ...(isStaticExport
     ? {
         output: "export",

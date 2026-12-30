@@ -15,6 +15,9 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
 import { useToast } from "@/components/ToastProvider";
+import Pagination from "@/components/Pagination";
+
+const BOOKINGS_PAGE_SIZE = 15;
 
 export default function DashboardHomePage() {
   const router = useRouter();
@@ -30,6 +33,7 @@ export default function DashboardHomePage() {
   const [docSearch, setDocSearch] = useState("");
   const [selectedDocId, setSelectedDocId] = useState("all"); // "all" or numeric doctor id
   const [selectedBookingId, setSelectedBookingId] = useState(null);
+  const [bookingPage, setBookingPage] = useState(1);
 
   // Inline forms
   const [activePanel, setActivePanel] = useState(null); // null | "edit" | "leave" | "slots" | "addDoc" | "addDept"
@@ -118,9 +122,22 @@ export default function DashboardHomePage() {
     );
   }, [bookings, selectedDoc, showingAll]);
 
+  const paginatedBookings = useMemo(() => {
+    const start = (bookingPage - 1) * BOOKINGS_PAGE_SIZE;
+    return doctorBookings.slice(start, start + BOOKINGS_PAGE_SIZE);
+  }, [doctorBookings, bookingPage]);
+
+  useEffect(() => {
+    setBookingPage(1);
+  }, [selectedDocId]);
+
   const selectedBooking = useMemo(
-    () => doctorBookings.find((b) => b.id === selectedBookingId) || doctorBookings[0] || null,
-    [doctorBookings, selectedBookingId],
+    () =>
+      doctorBookings.find((b) => b.id === selectedBookingId) ||
+      paginatedBookings[0] ||
+      doctorBookings[0] ||
+      null,
+    [doctorBookings, paginatedBookings, selectedBookingId],
   );
 
   const pendingCallbacks = useMemo(
@@ -487,7 +504,7 @@ export default function DashboardHomePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EDF1F4]">
-                      {bookings.map((b) => {
+                      {paginatedBookings.map((b) => {
                         const isSel = selectedBooking?.id === b.id;
                         return (
                           <tr
@@ -533,6 +550,12 @@ export default function DashboardHomePage() {
                   </table>
                 )}
               </div>
+              <Pagination
+                page={bookingPage}
+                pageSize={BOOKINGS_PAGE_SIZE}
+                total={doctorBookings.length}
+                onPageChange={setBookingPage}
+              />
 
               {pendingCallbacks.length > 0 && (
                 <div className="border-t border-[#DCE3E8]">
@@ -750,7 +773,7 @@ export default function DashboardHomePage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EDF1F4]">
-                      {doctorBookings.map((b) => {
+                      {paginatedBookings.map((b) => {
                         const isSel = selectedBooking?.id === b.id;
                         return (
                           <tr
@@ -796,6 +819,12 @@ export default function DashboardHomePage() {
                   </table>
                 )}
               </div>
+              <Pagination
+                page={bookingPage}
+                pageSize={BOOKINGS_PAGE_SIZE}
+                total={doctorBookings.length}
+                onPageChange={setBookingPage}
+              />
 
               {/* Pending Callbacks */}
               {pendingCallbacks.length > 0 && (

@@ -208,11 +208,31 @@ def api_preview_voice(body: _VoicePreviewBody, authorization: str | None = Heade
 
 
 @runner_app.get("/api/sessions")
-def list_sessions(authorization: str | None = Header(default=None)):
-    """The latest sessions, newest first, with their totals."""
+def list_sessions(
+    response: Response,
+    limit: int = 50,
+    offset: int = 0,
+    paginated: bool = False,
+    authorization: str | None = Header(default=None),
+):
+    """The latest sessions, newest first, with optional limit/offset pagination."""
     _check_sessions_key(authorization)
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
     with get_session() as db:
-        return SessionLogService(db).list_sessions()
+        svc = SessionLogService(db)
+        items = svc.list_sessions(limit=safe_limit, offset=safe_offset)
+        total = svc.count_sessions()
+    response.headers["X-Total-Count"] = str(total)
+    if paginated:
+        return {
+            "items": items,
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "has_more": safe_offset + len(items) < total,
+        }
+    return items
 
 
 @runner_app.get("/api/sessions/{session_id}")
@@ -848,14 +868,31 @@ def api_dashboard_overview(authorization: str | None = Header(default=None)):
 
 @runner_app.get("/api/bookings")
 def api_list_bookings(
+    response: Response,
     status: str = "",
     doctor_id: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
+    paginated: bool = False,
     authorization: str | None = Header(default=None),
 ):
     _check_sessions_key(authorization)
-    from backend.services.dashboard_service import list_bookings
+    from backend.services.dashboard_service import count_bookings, list_bookings
 
-    return list_bookings(status=status, doctor_id=doctor_id)
+    safe_limit = max(1, min(limit, 200))
+    safe_offset = max(0, offset)
+    items = list_bookings(status=status, doctor_id=doctor_id, limit=safe_limit, offset=safe_offset)
+    total = count_bookings(status=status, doctor_id=doctor_id)
+    response.headers["X-Total-Count"] = str(total)
+    if paginated:
+        return {
+            "items": items,
+            "total": total,
+            "limit": safe_limit,
+            "offset": safe_offset,
+            "has_more": safe_offset + len(items) < total,
+        }
+    return items
 
 
 @runner_app.patch("/api/bookings/{booking_id}/cancel")
