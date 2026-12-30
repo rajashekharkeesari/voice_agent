@@ -86,8 +86,15 @@ SESSIONS_API_KEY = os.getenv("SESSIONS_API_KEY", "")
 
 
 def _check_sessions_key(authorization: str | None):
-    if SESSIONS_API_KEY and not secrets.compare_digest(authorization or "", f"Bearer {SESSIONS_API_KEY}"):
-        raise HTTPException(status_code=401, detail="A valid sessions key is needed")
+    if not SESSIONS_API_KEY:
+        return
+    if secrets.compare_digest(authorization or "", f"Bearer {SESSIONS_API_KEY}"):
+        return
+    from backend.services.auth_service import get_user_from_authorization
+
+    if get_user_from_authorization(authorization) is not None:
+        return
+    raise HTTPException(status_code=401, detail="Please sign in or provide a valid sessions key")
 
 
 # Expose timing/auth headers & compress JSON responses for faster UI loads.
