@@ -307,22 +307,29 @@ export default function DashboardHomePage() {
               : "Select a doctor to view appointments, add slots, or record leave."}
           </p>
         </div>
-        <Link href="/call" className="btn-primary">
+        <Link href="/call" className="btn-primary w-full sm:w-auto">
           <PhoneCall className="h-4 w-4" strokeWidth={1.75} />
           Start a test call
         </Link>
       </div>
 
       {/* Flat ledger summary strip */}
-      <div className="sheet mb-4 grid shrink-0 grid-cols-2 divide-y divide-[#DCE3E8] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+      <div className="sheet mb-4 grid shrink-0 grid-cols-2 sm:grid-cols-5">
         {[
           ["Bookings today", overview?.today_bookings ?? 0],
           ["Scheduled", overview?.scheduled_bookings ?? 0],
           ["Pending callbacks", pendingCallbacks.length],
           ["Total calls", overview?.total_calls ?? 0],
           ["Total cost", `₹${(overview?.total_rupees || 0).toFixed(2)}`],
-        ].map(([label, value]) => (
-          <div key={label} className="px-4 py-3">
+        ].map(([label, value], idx) => (
+          <div
+            key={label}
+            className={`border-[#DCE3E8] px-4 py-3 ${
+              idx === 4 ? "col-span-2 border-t sm:col-span-1 sm:border-l sm:border-t-0" : ""
+            } ${idx % 2 === 1 ? "border-l sm:border-l" : ""} ${
+              idx >= 2 && idx < 4 ? "border-t sm:border-t-0" : ""
+            } ${idx > 0 && idx < 4 ? "sm:border-l" : ""}`}
+          >
             <div className="text-xs text-[#566573]">{label}</div>
             <div className="mt-0.5 font-mono text-xl font-medium text-[#18222B] tabular-nums">
               {value}

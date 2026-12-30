@@ -13,6 +13,8 @@ import {
   PhoneForwarded,
   MessageCircle,
   BarChart3,
+  Menu,
+  X,
 } from "lucide-react";
 import {
   apiUrl,
@@ -38,6 +40,7 @@ export default function AppShell({ children }) {
   const [user, setUser] = useState(null);
   const [botStatus, setBotStatus] = useState("checking");
   const [activeAgent, setActiveAgent] = useState(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const normalizedPath = (pathname || "/").replace(/\/+$/, "") || "/";
   const isLogin = normalizedPath === "/login";
@@ -97,6 +100,10 @@ export default function AppShell({ children }) {
     };
   }, [isLogin, pathname, router]);
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
   const handleSignOut = () => {
     clearAuthSession();
     setUser(null);
@@ -121,7 +128,7 @@ export default function AppShell({ children }) {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#F6F8F9] text-[#18222B]">
+    <div className="flex h-[100dvh] overflow-hidden bg-[#F6F8F9] text-[#18222B]">
       {/* Flat Desk-Ledger Sidebar */}
       <aside className="hidden h-full w-56 shrink-0 flex-col border-r border-[#DCE3E8] bg-white md:flex">
         {/* Brand */}
@@ -222,10 +229,20 @@ export default function AppShell({ children }) {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile header */}
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#DCE3E8] bg-white px-4 md:hidden">
-          <Link href="/" className="text-sm font-semibold text-[#18222B]">
-            CareVoice
-          </Link>
+        <header className="relative z-30 flex h-12 shrink-0 items-center justify-between border-b border-[#DCE3E8] bg-white px-4 md:hidden">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="-ml-1.5 rounded p-1.5 text-[#18222B] hover:bg-[#F6F8F9]"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+            <Link href="/" className="text-sm font-semibold text-[#18222B]">
+              CareVoice
+            </Link>
+          </div>
           <div className="flex items-center gap-3 text-xs">
             <span className="inline-flex items-center gap-1.5 text-[#566573]">
               <span
@@ -235,32 +252,89 @@ export default function AppShell({ children }) {
               />
               {botStatus === "ready" ? "Ready" : "Offline"}
             </span>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="text-[#566573] hover:text-[#A82A2A]"
-            >
-              Sign out
-            </button>
           </div>
         </header>
 
+        {/* Mobile slide-down menu (all 7 routes + New agent + Account) */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 top-12 z-40 flex flex-col bg-white md:hidden">
+            <nav className="flex-1 overflow-y-auto py-2">
+              {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+                const isActive = href === "/" ? normalizedPath === "/" : normalizedPath.startsWith(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center gap-3 border-l-[3px] px-5 py-3 text-sm ${
+                      isActive
+                        ? "border-[#0F6E6E] bg-[#EBF4F4] font-medium text-[#0F6E6E]"
+                        : "border-transparent text-[#18222B] hover:bg-[#F6F8F9]"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    <span>{label}</span>
+                  </Link>
+                );
+              })}
+              <div className="mx-5 my-2 h-px bg-[#DCE3E8]" />
+              <Link
+                href="/onboarding"
+                onClick={() => setMobileMenuOpen(false)}
+                className="flex items-center gap-3 border-l-[3px] border-transparent px-5 py-3 text-sm text-[#18222B] hover:bg-[#F6F8F9]"
+              >
+                <Plus className="h-4 w-4 shrink-0 text-[#0F6E6E]" strokeWidth={1.9} />
+                <span>New agent</span>
+              </Link>
+            </nav>
+            <div className="space-y-2 border-t border-[#DCE3E8] px-5 py-4 text-xs">
+              {activeAgent && (
+                <div>
+                  <div className="text-[#566573]">Active receptionist</div>
+                  <div className="font-medium text-[#0F6E6E]">
+                    {activeAgent.agent_name} — {activeAgent.business_name}
+                  </div>
+                </div>
+              )}
+              {user && (
+                <div className="flex items-center justify-between gap-2 pt-2">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-[#18222B]">
+                      {user.full_name || user.hospital_name || "Account"}
+                    </div>
+                    <div className="truncate text-[11px] text-[#566573]">{user.email}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="btn-secondary px-3 py-1.5 text-xs text-[#A82A2A]"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <main className="flex-1 overflow-y-auto">{children}</main>
 
-        {/* Mobile bottom nav */}
-        <nav className="flex shrink-0 items-center justify-around border-t border-[#DCE3E8] bg-white py-1.5 md:hidden">
-          {NAV_ITEMS.slice(0, 5).map(({ href, label, icon: Icon }) => {
+        {/* Mobile bottom nav (scrollable strip if narrow) */}
+        <nav className="flex shrink-0 items-center justify-between overflow-x-auto border-t border-[#DCE3E8] bg-white px-1 py-1.5 md:hidden">
+          {NAV_ITEMS.filter((i) =>
+            ["/", "/agents", "/call", "/whatsapp", "/sessions"].includes(i.href),
+          ).map(({ href, label, icon: Icon }) => {
             const isActive = href === "/" ? normalizedPath === "/" : normalizedPath.startsWith(href);
             return (
               <Link
                 key={href}
                 href={href}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] ${
+                className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 px-1 py-1 text-[10px] ${
                   isActive ? "font-medium text-[#0F6E6E]" : "text-[#566573]"
                 }`}
               >
-                <Icon className="h-4 w-4" strokeWidth={1.75} />
-                <span>{label.split(" ")[0]}</span>
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">{label.split(" ")[0]}</span>
               </Link>
             );
           })}

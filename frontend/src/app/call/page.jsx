@@ -335,19 +335,21 @@ export default function TestCallPage() {
   const statusMeta = statusLabels[callState] || statusLabels.idle;
 
   return (
-    <div className="flex min-h-screen flex-col lg:h-screen lg:flex-row">
+    <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
       {/* Left / Main Voice Stage */}
       <section className="relative flex flex-1 flex-col bg-grid-subtle">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE3E8] px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE3E8] px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-3">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-semibold tracking-tight text-[#18222B]">
                   Test Call — {agentLabel}
                 </h1>
-                <span className="rounded-full border border-[#B8DADA] bg-[#EBF4F4] px-2 py-0.5 text-[10px] font-medium text-[#0F6E6E]">
-                  {businessLabel}
-                </span>
+                {businessLabel && (
+                  <span className="rounded-full border border-[#B8DADA] bg-[#EBF4F4] px-2 py-0.5 text-[10px] font-medium text-[#0F6E6E]">
+                    {businessLabel}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-[#566573]">
                 Browser voice simulator · powered by LiveKit
