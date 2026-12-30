@@ -39,8 +39,9 @@ export default function AppShell({ children }) {
   const [botStatus, setBotStatus] = useState("checking");
   const [activeAgent, setActiveAgent] = useState(null);
 
-  const isLogin = pathname === "/login";
-  const isOnboarding = pathname === "/onboarding";
+  const normalizedPath = (pathname || "/").replace(/\/+$/, "") || "/";
+  const isLogin = normalizedPath === "/login";
+  const isOnboarding = normalizedPath === "/onboarding";
 
   useEffect(() => {
     if (isLogin) {
@@ -138,7 +139,7 @@ export default function AppShell({ children }) {
         {/* Navigation with 3px left teal rule on active item */}
         <nav className="flex-1 overflow-y-auto py-3">
           {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-            const isActive = href === "/" ? pathname === "/" : pathname?.startsWith(href);
+            const isActive = href === "/" ? normalizedPath === "/" : normalizedPath.startsWith(href);
             return (
               <Link
                 key={href}
@@ -249,7 +250,7 @@ export default function AppShell({ children }) {
         {/* Mobile bottom nav */}
         <nav className="flex shrink-0 items-center justify-around border-t border-[#DCE3E8] bg-white py-1.5 md:hidden">
           {NAV_ITEMS.slice(0, 5).map(({ href, label, icon: Icon }) => {
-            const isActive = href === "/" ? pathname === "/" : pathname?.startsWith(href);
+            const isActive = href === "/" ? normalizedPath === "/" : normalizedPath.startsWith(href);
             return (
               <Link
                 key={href}
