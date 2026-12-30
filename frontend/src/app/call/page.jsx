@@ -64,14 +64,24 @@ export default function TestCallPage() {
   const botSeenTextRef = useRef(new Set());
 
   useEffect(() => {
+    try {
+      const cached = localStorage.getItem("carevoice-active-agent");
+      if (cached) setActiveAgent(JSON.parse(cached));
+    } catch {
+      // ignore invalid cache
+    }
     apiFetch("/api/agents")
       .then((list) => {
         const current = list.find((a) => a.is_active) || list[0] || null;
         setActiveAgent(current);
+        try {
+          if (current) localStorage.setItem("carevoice-active-agent", JSON.stringify(current));
+          else localStorage.removeItem("carevoice-active-agent");
+        } catch {
+          // ignore storage quota errors
+        }
       })
-      .catch(() => {
-        // fallback to default Mia label
-      });
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -285,8 +295,8 @@ export default function TestCallPage() {
     }
   };
 
-  const agentLabel = activeAgent ? activeAgent.agent_name : "Mia";
-  const businessLabel = activeAgent ? activeAgent.business_name : "City Care Hospital";
+  const agentLabel = activeAgent?.agent_name || "Assistant";
+  const businessLabel = activeAgent?.business_name || "";
 
   const statusLabels = {
     idle: {
