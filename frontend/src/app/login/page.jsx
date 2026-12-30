@@ -50,15 +50,6 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#F6F8F9] px-4 py-12">
       <div className="w-full max-w-[420px]">
-        <div className="mb-6">
-          <div className="text-base font-semibold tracking-tight text-[#18222B]">
-            CareVoice
-          </div>
-          <p className="mt-0.5 text-sm text-[#566573]">
-            Hospital front-desk voice console
-          </p>
-        </div>
-
         <div className="sheet p-6 sm:p-7">
           {/* Flat underline tab bar */}
           <div className="mb-6 flex gap-6 border-b border-[#DCE3E8]">
