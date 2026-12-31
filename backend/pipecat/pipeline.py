@@ -1076,11 +1076,10 @@ COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
 VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.40"))
 # Max silence Smart Turn v3 waits on an ambiguous pause (default was 3.0 s).
 SMART_TURN_STOP_SECS = float(os.getenv("SMART_TURN_STOP_SECS", "1.0"))
-# Balanced thresholds prevent background noise/echo from falsely interrupting the bot
-# while still detecting genuine barge-in reliably.
-VAD_START_SECS = float(os.getenv("VAD_START_SECS", "0.20"))
-VAD_CONFIDENCE = float(os.getenv("VAD_CONFIDENCE", "0.72"))
-VAD_MIN_VOLUME = float(os.getenv("VAD_MIN_VOLUME", "0.50"))
+# Balanced for laptop/mobile mics: picks up normal speech reliably without hair-trigger pops.
+VAD_START_SECS = float(os.getenv("VAD_START_SECS", "0.12"))
+VAD_CONFIDENCE = float(os.getenv("VAD_CONFIDENCE", "0.55"))
+VAD_MIN_VOLUME = float(os.getenv("VAD_MIN_VOLUME", "0.30"))
 # Backend noise cancellation filter ("rnnoise" requires `pip install "pipecat-ai[rnnoise]"`).
 NOISE_CANCELLATION = os.getenv("NOISE_CANCELLATION", "").strip().lower()
 
