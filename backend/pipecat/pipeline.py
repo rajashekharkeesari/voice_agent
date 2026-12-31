@@ -21,8 +21,8 @@ import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import Header, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from loguru import logger
 from pydantic import BaseModel as _BaseModel
 from starlette.middleware.gzip import GZipMiddleware
@@ -261,6 +261,51 @@ def session_details(session_id: int, authorization: str | None = Header(default=
     if details is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return details
+
+
+@runner_app.get("/webhooks/whatsapp")
+def verify_whatsapp_webhook(
+    hub_mode: str = Query(default="", alias="hub.mode"),
+    hub_verify_token: str = Query(default="", alias="hub.verify_token"),
+    hub_challenge: str = Query(default="", alias="hub.challenge"),
+):
+    """Meta WhatsApp Cloud API webhook verification handshake (zero-restart, reads DB verify tokens)."""
+    if hub_mode != "subscribe" or not hub_verify_token:
+        raise HTTPException(status_code=403, detail="Invalid webhook verification request")
+
+    allowed_tokens: set[str] = set()
+    env_token = os.getenv("WHATSAPP_VERIFY_TOKEN", "").strip()
+    if env_token:
+        allowed_tokens.add(env_token)
+    try:
+        import json as _json
+        from backend.models.integration_config import IntegrationConfig
+
+        with get_session() as db:
+            rows = db.query(IntegrationConfig).filter(IntegrationConfig.channel == "whatsapp").all()
+            for row in rows:
+                cfg = _json.loads(row.config_json or "{}")
+                vt = str(cfg.get("verify_token") or "").strip()
+                if vt:
+                    allowed_tokens.add(vt)
+    except Exception as error:  # noqa: BLE001
+        logger.warning("Could not read WhatsApp verify tokens ({}).", error)
+
+    if any(secrets.compare_digest(hub_verify_token, token) for token in allowed_tokens):
+        return PlainTextResponse(content=hub_challenge, status_code=200)
+    raise HTTPException(status_code=403, detail="Verify token mismatch")
+
+
+@runner_app.post("/webhooks/whatsapp")
+async def receive_whatsapp_webhook(request: Request):
+    """Receive incoming Meta WhatsApp Cloud API messages and delivery statuses."""
+    try:
+        payload = await request.json()
+    except Exception:  # noqa: BLE001
+        payload = {}
+    entries = payload.get("entry") if isinstance(payload, dict) else []
+    logger.info("WhatsApp webhook received ({} entries).", len(entries) if isinstance(entries, list) else 0)
+    return {"status": "ok"}
 
 
 @runner_app.get("/api/integrations/inbound/lookup")

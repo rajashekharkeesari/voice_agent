@@ -16,6 +16,9 @@
 	handle /api/* {
 		reverse_proxy backend:7860
 	}
+	handle /webhooks/* {
+		reverse_proxy backend:7860
+	}
 	handle /status* {
 		reverse_proxy backend:7860
 	}
