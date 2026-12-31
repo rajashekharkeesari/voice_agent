@@ -134,9 +134,9 @@ def clean_reply(text: str, tool_names) -> str:
     return re.sub(r"^[\s.,:;!?\-]+", "", text).strip()
 
 
-# The end of a sentence: . ! ? or the Hindi danda, followed by a space.
+# The end of a sentence: . ! ? or the Hindi danda, followed by whitespace (or ?/! glued to next word).
 # Not after titles like "Dr." ("Dr. Mehta" is one sentence).
-SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)[.!?।](?=\s)")
+SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?:\.(?=\s)|[!?।](?=\s|[A-Z]))")
 # Clause boundary for long first sentences so TTS starts earlier without waiting for the full stop.
 CLAUSE_END = re.compile(r"[,;:](?=\s)")
 CLAUSE_FLUSH_MIN_CHARS = int(os.getenv("CLAUSE_FLUSH_MIN_CHARS", "45"))
@@ -590,6 +590,8 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
             # tool results are not spoken.
             if isinstance(msg, AIMessageChunk):
                 sentences.add(chunk_text(msg.content))
+                if sentences.asked:
+                    break  # stop immediately once the first question is sent (prevents repetition loops)
             elif isinstance(msg, ToolMessage) and question_watch.asked:
                 break  # the caller was asked something: the turn ends here (no extra model request)
             elif (
