@@ -27,6 +27,7 @@ from backend.agents.prompts import (
 from backend.LLM.llm import get_agent_model, get_prompt_cache
 from backend.mcp_client.client import get_mcp_tools
 from backend.nodes.auto_save import as_dict, save_tool_result
+from backend.nodes.lookup_reply import LOOKUP_REPLY_TOOLS, render_lookup_reply
 from backend.nodes.confirmation import (
     ACTION_TOOLS,
     CONFIRMED_NOTE,
@@ -452,7 +453,17 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
         tool_memory.remember(thread_id, tool.name, arguments, result)
         tool_memory.forget_changed(thread_id, tool.name)  # a booking etc. changes what lookups return
         saved = await asyncio.to_thread(save_tool_result, thread_id, tool.name, arguments, result) or {}
-        return _with_record_facts(result, saved)
+        enriched = _with_record_facts(result, saved)
+        if (
+            confirmations is not None
+            and tool.name in LOOKUP_REPLY_TOOLS
+            and os.getenv("DETERMINISTIC_LOOKUP_REPLIES", "on").strip().lower() not in ("off", "0", "false", "no")
+            and getattr(confirmations, "lookup_reply", None) is None
+        ):
+            text = render_lookup_reply(tool.name, as_dict(enriched), language, arguments)
+            if text:
+                confirmations.lookup_reply = text
+        return enriched
 
     return StructuredTool.from_function(
         coroutine=run,
@@ -615,6 +626,14 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
                     # Single book/reschedule/cancel succeeded: skip the 2nd LLM call (~1.5-2.0 s and
                     # ~3,500 input tokens) and speak the deterministic confirmation from action_reply().
                     break
+                elif (
+                    isinstance(msg, ToolMessage)
+                    and getattr(confirmations, "lookup_reply", None)
+                    and not any(word in (state.input or "").lower() for word in ("both", "all", " and ", "cancel", "reschedule", "move", "change", "appointments"))
+                ):
+                    # Lookup tool returned a clear result: skip the 2nd LLM call (~300-500 ms and
+                    # ~5,000-6,000 tokens) and speak the deterministic lookup_reply directly.
+                    break
         except GraphRecursionError:
             logger.warning("Agent hit recursion_limit=5 for thread={}; stopping turn cleanly.", thread_id)
         sentences.finish()
@@ -645,6 +664,10 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
             line = action_reply(name, worked, state.language)
             sink(line + " ")
             spoken.append(line)
+    elif getattr(confirmations, "lookup_reply", None) and not spoken:
+        line = confirmations.lookup_reply
+        sink(line + " ")
+        spoken.append(line)
     elif sentences.held or (confirming and not spoken):
         # Something was held back, or nothing was said, and still nothing was done:
         # tell the caller the truth, and ask again.
