@@ -323,3 +323,16 @@ def build_appointment_prompt(
         language=language,
         directory=directory,
     )
+
+
+def build_compact_prompt(live_context: str = "", language: str = "en-IN") -> str:
+    """Ultra-compact Tier 1 prompt (~300 tokens, no tool schemas) for simple no-tool turns."""
+    parts = (
+        _persona_block(),
+        _VOICE_RULES,
+        _SAFETY_RULES,
+        "\nReply directly in 1 short spoken sentence. Do not claim any booking, move, or cancellation was completed.\n",
+        _language_block(language) if LIVE_PART_START not in (live_context or "") else "",
+        f"\n{live_context}\n" if live_context else "",
+    )
+    return "".join(parts).strip() + "\n"

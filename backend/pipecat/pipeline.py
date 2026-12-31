@@ -244,6 +244,14 @@ def list_sessions(
     return items
 
 
+@runner_app.get("/api/sessions/slo")
+def sessions_slo(limit: int = 10, authorization: str | None = Header(default=None)):
+    """Per-turn-type (zero-LLM, LLM no-tool, LLM + tool) and per-model p50/p90/p95 SLOs."""
+    _check_sessions_key(authorization)
+    with get_session() as db:
+        return SessionLogService(db).get_slo_summary(limit_sessions=limit)
+
+
 @runner_app.get("/api/sessions/{session_id}")
 def session_details(session_id: int, authorization: str | None = Header(default=None)):
     """One session with every response: conversation, tools, latency and cost."""

@@ -23,6 +23,35 @@ LATENCY_FIELDS = (
 )
 
 
+def _percentile(values: list[int], p: int) -> int | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    index = min(len(ordered) - 1, round((p / 100) * (len(ordered) - 1)))
+    return ordered[index]
+
+
+def _bucket_stats(turns: list[dict], total_turns: int) -> dict:
+    e2e = [t["end_to_end_ms"] for t in turns if t.get("end_to_end_ms") is not None]
+    ttft = [t["llm_ttft_ms"] for t in turns if t.get("llm_ttft_ms") is not None]
+    in_tok = sum(t.get("llm_input_tokens") or 0 for t in turns)
+    cached_tok = sum(t.get("llm_cached_tokens") or 0 for t in turns)
+    reqs = sum(t.get("llm_requests") or 0 for t in turns)
+    n = len(turns)
+    return {
+        "turns": n,
+        "share_pct": round(100 * n / total_turns, 1) if total_turns else 0.0,
+        "avg_ms": round(sum(e2e) / len(e2e)) if e2e else None,
+        "p50_ms": _percentile(e2e, 50),
+        "p90_ms": _percentile(e2e, 90),
+        "p95_ms": _percentile(e2e, 95),
+        "ttft_p50_ms": _percentile(ttft, 50),
+        "avg_in_tokens": round(in_tok / n) if n else 0,
+        "cache_pct": round(100 * cached_tok / in_tok, 1) if in_tok else 0.0,
+        "avg_requests": round(reqs / n, 2) if n else 0.0,
+    }
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -105,6 +134,50 @@ class SessionLogService:
             "stt_characters": sum(t["stt_characters"] or 0 for t in turn_dicts),
             "average_latency_ms": self._average_latency(turn_dicts),
             "turns": turn_dicts,
+        }
+
+    def get_slo_summary(self, limit_sessions: int = 10) -> dict:
+        """Per-turn-type and per-model latency/token SLOs across the latest sessions."""
+        safe_limit = max(1, min(limit_sessions, 100))
+        sessions = (
+            self.db.query(VoiceSession)
+            .order_by(VoiceSession.id.desc())
+            .limit(safe_limit)
+            .all()
+        )
+        session_ids = [s.id for s in sessions]
+        if not session_ids:
+            return {"sessions": 0, "turns": 0, "overall": _bucket_stats([], 0), "turn_types": {}, "models": {}}
+
+        rows = (
+            self.db.query(SessionTurn)
+            .filter(SessionTurn.session_id.in_(session_ids), SessionTurn.kind == "answer")
+            .all()
+        )
+        turns = [self._turn_dict(t) for t in rows]
+        total = len(turns)
+        by_type = {"zero_llm": [], "llm_no_tool": [], "llm_tool": []}
+        by_model: dict[str, list[dict]] = {}
+        for turn in turns:
+            if not (turn.get("llm_requests") or 0):
+                by_type["zero_llm"].append(turn)
+            elif turn.get("tools"):
+                by_type["llm_tool"].append(turn)
+            else:
+                by_type["llm_no_tool"].append(turn)
+
+            models = [m.get("model") for m in (turn.get("models") or []) if m.get("model")]
+            if len(models) == 1:
+                by_model.setdefault(models[0], []).append(turn)
+            elif len(models) > 1:
+                by_model.setdefault("mixed", []).append(turn)
+
+        return {
+            "sessions": len(session_ids),
+            "turns": total,
+            "overall": _bucket_stats(turns, total),
+            "turn_types": {name: _bucket_stats(bucket, total) for name, bucket in by_type.items()},
+            "models": {name: _bucket_stats(bucket, total) for name, bucket in sorted(by_model.items())},
         }
 
     @staticmethod

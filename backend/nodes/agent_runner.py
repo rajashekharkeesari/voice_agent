@@ -21,6 +21,7 @@ from backend.agents.prompts import (
     APPOINTMENT_TOOLS,
     SUPERVISOR_TOOLS,
     build_appointment_prompt,
+    build_compact_prompt,
     build_supervisor_prompt,
     split_prompt,
 )
@@ -554,13 +555,19 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     tier = getattr(decision, "complexity", "complex") if decision is not None else "complex"
     use_simple_tier = tier == "simple" and bool(os.getenv("LLM_SIMPLE_MODEL", "").strip())
     if not tools:
+        compact_messages = messages
+        if os.getenv("TIER1_COMPACT_PROMPT", "off").strip().lower() in ("on", "1", "true", "yes"):
+            compact_system = build_compact_prompt(live, state.language)
+            compact_messages = [SystemMessage(content=compact_system)] + history_messages(state) + [HumanMessage(content=state.input)]
         model = get_agent_model(tier=tier) if use_simple_tier else get_agent_model()
         if sink is None:
-            response = await model.ainvoke(messages, config={"callbacks": llm_callbacks()})
+            response = await model.ainvoke(compact_messages, config={"callbacks": llm_callbacks()})
             return clean_reply(message_text(response.content), [])
         sentences = SentenceStreamer(sink, [])
-        async for chunk in model.astream(messages, config={"callbacks": llm_callbacks()}):
+        async for chunk in model.astream(compact_messages, config={"callbacks": llm_callbacks()}):
             sentences.add(chunk_text(chunk.content))
+            if sentences.asked:
+                break
         return sentences.finish()
 
     # The Gemini prefix cache holds the fixed part and the tools (None: not ready or not available).
