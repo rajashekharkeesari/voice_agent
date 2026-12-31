@@ -124,6 +124,13 @@ class LanguageTracker(FrameProcessor):
         await super().process_frame(frame, direction)
 
         if isinstance(frame, TranscriptionFrame) and frame.language:
-            self._call_language.code = str(frame.language)
+            detected = str(frame.language)
+            text = (frame.text or "").strip()
+            self._call_language.code = reply_language(
+                detected=detected,
+                current=self._call_language.code,
+                last_bot_reply="",
+                caller_text=text,
+            )
 
         await self.push_frame(frame, direction)

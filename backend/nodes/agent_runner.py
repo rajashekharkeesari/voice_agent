@@ -42,6 +42,8 @@ from backend.pipecat.session_cost import llm_callbacks, record_tool
 
 # Optional callback for streaming LLM text chunks as they are generated.
 token_sink: ContextVar[Callable[[str], None] | None] = ContextVar("token_sink", default=None)
+# Optional TurnDecision computed in parallel by VoiceGraph for tool pruning, tiering & confirm guard.
+current_decision: ContextVar[object | None] = ContextVar("current_decision", default=None)
 
 # How many past messages (user + assistant) the model sees on each turn.
 # Structured call facts are already injected in the live prompt, so 6 (3 turns) keeps
@@ -452,9 +454,21 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     (see get_agent_model).
     """
     tools = await _load_tools()
+    decision = current_decision.get()
     if tool_names is not None:
         # Only the tools this node needs: every tool description is sent with every request.
         tools = [tool for tool in tools if tool.name in tool_names]
+    if decision is not None and not get_prompt_cache():
+        from backend.nodes.decision import tools_for_route
+
+        route = getattr(decision, "route", "other")
+        if route not in ("other", ""):
+            pruned = tools_for_route(route, [t.name for t in tools])
+            tools = [tool for tool in tools if tool.name in pruned]
+    if getattr(state, "patient_id", None) and not get_prompt_cache():
+        # Without prefix caching, drop identity tools once patient_id is recorded
+        # to save input tokens and prevent redundant lookups.
+        tools = [tool for tool in tools if tool.name not in ("identify_patient", "register_patient")]
 
     # The fixed part (rules, directory) is the system message: the same for every
     # call, so Gemini can cache it. The live part (language, date, call state)
@@ -467,8 +481,9 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
 
     sink = token_sink.get()
 
+    tier = getattr(decision, "complexity", "complex") if decision is not None else "complex"
     if not tools:
-        model = get_agent_model()
+        model = get_agent_model(tier=tier)
         if sink is None:
             response = await model.ainvoke(messages, config={"callbacks": llm_callbacks()})
             return clean_reply(message_text(response.content), [])
@@ -480,7 +495,7 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     # The Gemini prefix cache holds the fixed part and the tools (None: not ready or not available).
     cache = get_prompt_cache()
     cache_name = cache.name_for(",".join(tool.name for tool in tools), fixed, tools) if cache else None
-    model = get_agent_model(cached_content=cache_name)
+    model = get_agent_model(cached_content=cache_name, tier=tier)
 
     # What the caller just said and what the bot asked before: the tools that
     # need a "yes" check it (see confirmation.py).
@@ -492,6 +507,7 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
         record=from_state(state),
         caller_texts=said_so_far,
         history=state.messages_list,
+        confirm_override=getattr(decision, "confirm", "none") if decision is not None else "none",
     )
     question_watch = QuestionWatch()
     agent_tools = [_with_auto_save(tool, thread_id, state.language, confirmations, question_watch) for tool in tools]

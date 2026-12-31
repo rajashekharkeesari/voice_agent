@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   LayoutDashboard,
   Bot,
@@ -33,14 +33,57 @@ const NAV_ITEMS = [
   { href: "/sessions", label: "Call logs", icon: History },
 ];
 
+const AppContext = createContext({
+  user: null,
+  agents: [],
+  activeAgent: null,
+  setActiveAgent: () => {},
+  refreshAgents: async () => {},
+  botStatus: "checking",
+});
+
+export function useAppShell() {
+  return useContext(AppContext);
+}
+
 export default function AppShell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [user, setUser] = useState(null);
   const [botStatus, setBotStatus] = useState("checking");
-  const [activeAgent, setActiveAgent] = useState(null);
+  const [agents, setAgents] = useState([]);
+  const [activeAgent, setActiveAgentState] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const setActiveAgent = useCallback((agent) => {
+    setActiveAgentState(agent);
+    try {
+      if (agent) localStorage.setItem("carevoice-active-agent", JSON.stringify(agent));
+      else localStorage.removeItem("carevoice-active-agent");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const refreshAgents = useCallback(async () => {
+    const token = getAuthToken();
+    if (!token) return [];
+    try {
+      const res = await fetch(apiUrl("/api/agents"), {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return [];
+      const list = await res.json();
+      setAgents(list);
+      const current = list.find((a) => a.is_active) || list[0] || null;
+      setActiveAgent(current);
+      return list;
+    } catch {
+      return [];
+    }
+  }, [setActiveAgent]);
 
   const normalizedPath = (pathname || "/").replace(/\/+$/, "") || "/";
   const isLogin = normalizedPath === "/login";
@@ -87,6 +130,7 @@ export default function AppShell({ children }) {
         setBotStatus(statusRes && statusRes.ok ? "ready" : "offline");
         if (agentsRes && agentsRes.ok) {
           const list = await agentsRes.json();
+          setAgents(list);
           setActiveAgent(list.find((a) => a.is_active) || list[0] || null);
         }
       } catch {
@@ -98,7 +142,7 @@ export default function AppShell({ children }) {
     return () => {
       active = false;
     };
-  }, [isLogin, pathname, router]);
+  }, [isLogin, router]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -128,6 +172,9 @@ export default function AppShell({ children }) {
   }
 
   return (
+    <AppContext.Provider
+      value={{ user, agents, activeAgent, setActiveAgent, refreshAgents, botStatus }}
+    >
     <div className="flex h-[100dvh] overflow-hidden bg-[#F6F8F9] text-[#18222B]">
       {/* Flat Desk-Ledger Sidebar */}
       <aside className="hidden h-full w-56 shrink-0 flex-col border-r border-[#DCE3E8] bg-white md:flex">
@@ -341,5 +388,6 @@ export default function AppShell({ children }) {
         </nav>
       </div>
     </div>
+    </AppContext.Provider>
   );
 }

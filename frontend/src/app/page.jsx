@@ -15,6 +15,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useDebounce } from "@/lib/useDebounce";
 import { useToast } from "@/components/ToastProvider";
+import { useAppShell } from "@/components/AppShell";
 import Pagination from "@/components/Pagination";
 
 const BOOKINGS_PAGE_SIZE = 15;
@@ -22,9 +23,10 @@ const BOOKINGS_PAGE_SIZE = 15;
 export default function DashboardHomePage() {
   const router = useRouter();
   const { toast } = useToast();
+  const { agents: shellAgents, activeAgent: shellActiveAgent } = useAppShell();
 
   const [checking, setChecking] = useState(true);
-  const [activeAgent, setActiveAgent] = useState(null);
+  const [activeAgent, setActiveAgent] = useState(shellActiveAgent || null);
   const [overview, setOverview] = useState(null);
   const [bookings, setBookings] = useState([]);
   const [callbacks, setCallbacks] = useState([]);
@@ -50,22 +52,35 @@ export default function DashboardHomePage() {
   const [newDocName, setNewDocName] = useState("");
   const [newDocDeptId, setNewDocDeptId] = useState("");
 
+  useEffect(() => {
+    if (shellActiveAgent) setActiveAgent(shellActiveAgent);
+    if (Array.isArray(shellAgents) && shellAgents.length === 0) {
+      // wait until loadData confirms before redirecting
+    }
+  }, [shellActiveAgent, shellAgents]);
+
   const loadData = useCallback(async () => {
     try {
-      const [agents, ov, bk, cb, dir] = await Promise.all([
-        apiFetch("/api/agents"),
+      const [ov, bk, cb, dir] = await Promise.all([
         apiFetch("/api/dashboard/overview"),
         apiFetch("/api/bookings"),
         apiFetch("/api/callbacks"),
         apiFetch("/api/doctors"),
       ]);
 
-      if (Array.isArray(agents) && agents.length === 0) {
-        router.replace("/onboarding");
-        return;
+      if (shellAgents && shellAgents.length === 0) {
+        const fetchedAgents = await apiFetch("/api/agents").catch(() => null);
+        if (Array.isArray(fetchedAgents) && fetchedAgents.length === 0) {
+          router.replace("/onboarding");
+          return;
+        }
+        if (Array.isArray(fetchedAgents) && fetchedAgents.length > 0) {
+          setActiveAgent(fetchedAgents.find((a) => a.is_active) || fetchedAgents[0]);
+        }
+      } else if (shellActiveAgent) {
+        setActiveAgent(shellActiveAgent);
       }
 
-      setActiveAgent(agents.find((a) => a.is_active) || agents[0] || null);
       setOverview(ov);
       setBookings(bk);
       setCallbacks(cb);
@@ -263,32 +278,67 @@ export default function DashboardHomePage() {
   };
 
   const handleCancelBooking = async (id) => {
+    const prevBookings = bookings;
+    const prevOverview = overview;
+    setBookings((list) =>
+      list.map((b) => (b.id === id ? { ...b, status: "Cancelled" } : b)),
+    );
+    setOverview((ov) =>
+      ov
+        ? { ...ov, scheduled_bookings: Math.max(0, (ov.scheduled_bookings || 0) - 1) }
+        : ov,
+    );
     try {
       await apiFetch(`/api/bookings/${id}/cancel`, { method: "PATCH" });
       toast(`Appointment #${id} cancelled.`, "success");
-      loadData();
     } catch (err) {
+      setBookings(prevBookings);
+      setOverview(prevOverview);
       toast(err.message, "error");
     }
   };
 
   const handleCompleteCallback = async (id) => {
+    const prevCallbacks = callbacks;
+    setCallbacks((list) =>
+      list.map((c) => (c.id === id ? { ...c, status: "completed" } : c)),
+    );
     try {
       await apiFetch(`/api/callbacks/${id}`, {
         method: "PATCH",
         body: JSON.stringify({ status: "completed" }),
       });
       toast("Callback marked done.", "success");
-      loadData();
     } catch (err) {
+      setCallbacks(prevCallbacks);
       toast(err.message, "error");
     }
   };
 
   if (checking) {
     return (
-      <div className="flex min-h-[70vh] items-center justify-center text-sm text-[#566573]">
-        Loading schedule…
+      <div className="mx-auto max-w-[1440px] animate-pulse space-y-4 p-4 sm:p-6">
+        <div className="h-8 w-56 rounded bg-[#E6ECEF]" />
+        <div className="sheet grid grid-cols-2 sm:grid-cols-5">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="space-y-2 border-[#DCE3E8] px-4 py-3 sm:border-l first:border-l-0">
+              <div className="h-3 w-20 rounded bg-[#E6ECEF]" />
+              <div className="h-6 w-12 rounded bg-[#DCE3E8]" />
+            </div>
+          ))}
+        </div>
+        <div className="sheet grid min-h-[420px] grid-cols-1 divide-y divide-[#DCE3E8] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+          <div className="space-y-3 p-4 lg:col-span-3">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="h-10 rounded bg-[#E6ECEF]" />
+            ))}
+          </div>
+          <div className="space-y-3 p-5 lg:col-span-9">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-9 rounded bg-[#EDF1F4]" />
+            ))}
+          </div>
+        </div>
       </div>
     );
   }

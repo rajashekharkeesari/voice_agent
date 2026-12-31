@@ -79,9 +79,9 @@ LINES = {
 }
 
 # Said when the bot has said nothing THINKING_SECONDS after the caller's sentence reached it.
-# Lowered to 0.8 s so the caller hears a quick acknowledgement on slower turns.
+# Default 1.5 s avoids interrupting fast replies with an unnecessary TTS line.
 # THINKING_LINE_SECONDS=0 turns it off.
-THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "0.8"))
+THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "1.5"))
 THINKING_LINES = {
     "en-IN": ["One moment.", "Just a second.", "Sure, one moment.", "Let me check."],
     "hi-IN": ["एक पल।", "एक सेकंड।", "जी, देख रही हूँ।"],
@@ -119,10 +119,21 @@ _SKIP_FILLER_PHRASES = _FAREWELL_PHRASES + (
     "have a nice day",
     "thank you",
     "thanks",
+    "thx",
+    "tq",
+    "tysm",
     "that's all",
     "thats all",
     "nothing else",
     "no thanks",
+    "no thank you",
+    "have a great day",
+    "you too",
+    "same to you",
+    "ok",
+    "okay",
+    "alright",
+    "alright bye",
     "hello",
     "hi",
     "hey",
@@ -130,6 +141,8 @@ _SKIP_FILLER_PHRASES = _FAREWELL_PHRASES + (
     "good afternoon",
     "good evening",
     "good night",
+    "gm",
+    "gn",
     "how are you",
     "how are u",
     "how r u",
@@ -157,11 +170,68 @@ _ACTION_HINTS = ("book", "cancel", "reschedul", "move", "appointment", "doctor",
 def _clean_short_phrase(user_text: str) -> str:
     cleaned = re.sub(r"[.,!?।॥;:\"'’]+", " ", (user_text or "").lower())
     cleaned = " ".join(cleaned.split())
-    if not cleaned or len(cleaned.split()) > 6:
+    if not cleaned or len(cleaned.split()) > 8:
         return ""
     if any(hint in cleaned for hint in _ACTION_HINTS):
         return ""
     return cleaned
+
+
+_SOCIAL_REPLIES = {
+    "en-IN": {
+        "farewell": "Goodbye! Take care.",
+        "thanks": "You're welcome! Anything else I can help with?",
+        "morning": "Good morning! How can I help you today?",
+        "afternoon": "Good afternoon! How can I help you today?",
+        "evening": "Good evening! How can I help you today?",
+        "how_are_you": "I'm doing well, thank you! How can I help you today?",
+        "greeting": "Hello! How can I help you today?",
+    },
+    "hi-IN": {
+        "farewell": "धन्यवाद, अलविदा! अपना ख्याल रखिएगा।",
+        "thanks": "आपका स्वागत है! क्या मैं आपकी और कोई मदद कर सकती हूँ?",
+        "morning": "सुप्रभात! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "afternoon": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "evening": "शुभ संध्या! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "how_are_you": "मैं ठीक हूँ, धन्यवाद! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "greeting": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
+    },
+    "te-IN": {
+        "farewell": "ధన్యవాదాలు, బై! జాగ్రత్తగా ఉండండి.",
+        "thanks": "స్వాగతం! మీకు ఇంకా ఏదైనా సహాయం కావాలా?",
+        "morning": "శుభోదయం! నేను మీకు ఎలా సహాయం చేయగలను?",
+        "afternoon": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
+        "evening": "శుభ సాయంత్రం! నేను మీకు ఎలా సహాయం చేయగలను?",
+        "how_are_you": "నేను బాగున్నాను, ధన్యవాదాలు! మీకు ఎలా సహాయం చేయగలను?",
+        "greeting": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
+    },
+}
+
+
+def instant_social_reply(user_text: str, language: str = "en-IN") -> str:
+    """Return an instant 0 ms reply for pure social turns (bye, thanks, greetings).
+
+    Returns "" whenever the message could need a real answer or a tool call.
+    """
+    cleaned = _clean_short_phrase(user_text)
+    if not cleaned:
+        return ""
+    replies = _SOCIAL_REPLIES.get(language, _SOCIAL_REPLIES["en-IN"])
+    if is_farewell(user_text):
+        return replies["farewell"]
+    if any(p in cleaned for p in ("good morning", "gm", "सुप्रभात", "శుభోదయం")):
+        return replies["morning"]
+    if "good afternoon" in cleaned:
+        return replies["afternoon"]
+    if "good evening" in cleaned:
+        return replies["evening"]
+    if any(p in cleaned for p in ("how are you", "how are u", "how r u", "कैसे हैं", "ఎలా ఉన్నారు")):
+        return replies["how_are_you"]
+    if cleaned in ("thank you", "thanks", "thanks a lot", "thank you so much", "thx", "tq", "tysm", "धन्यवाद", "शुक्रिया", "ధన్యవాదాలు"):
+        return replies["thanks"]
+    if cleaned in ("hi", "hello", "hey", "namaste", "नमस्ते", "నమస్కారం"):
+        return replies["greeting"]
+    return ""
 
 
 def is_farewell(user_text: str) -> bool:
@@ -283,62 +353,6 @@ class TurnSpeaker:
 # The speaker of the current turn. A ContextVar works like a variable that is
 # private to one turn, even when several callers talk at the same time.
 _current_speaker: ContextVar[TurnSpeaker | None] = ContextVar("current_speaker", default=None)
-
-
-_decision_client = None
-
-
-def _get_decision_client():
-    global _decision_client
-    if _decision_client is None:
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not api_key:
-            return None
-        from google import genai
-
-        _decision_client = genai.Client(api_key=api_key)
-    return _decision_client
-
-
-async def predict_early_line(user_text: str, language: str, last_bot_reply: str = "") -> str:
-    """Optional Gemini decision call to predict if a tool is about to run and pick its filler.
-
-    Off by default because it adds an extra LLM API call and token cost on every non-'yes' turn
-    (and lazy client init stalls the first turn). Set GEMINI_EARLY_DECISION=on to enable.
-    """
-    if os.getenv("GEMINI_EARLY_DECISION", "off").strip().lower() != "on":
-        return ""
-    client = _get_decision_client()
-    if client is None or not (user_text or "").strip():
-        return ""
-
-    from google.genai import types
-
-    prompt = (
-        "Classify whether the caller's latest message will immediately trigger a database tool this turn.\n"
-        "Reply with ONE word only from: patient, availability, appointments, book, reschedule, cancel, none.\n"
-        f"Bot asked: {last_bot_reply[-160:]}\n"
-        f"Caller said: {user_text}"
-    )
-    try:
-        response = await client.aio.models.generate_content(
-            model=os.getenv("GEMINI_DECISION_MODEL", "gemini-2.5-flash-lite"),
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                temperature=0.0,
-                max_output_tokens=4,
-                thinking_config=types.ThinkingConfig(thinking_budget=0),
-            ),
-        )
-        kind = (response.text or "").strip().lower().split()[0] if response.text else ""
-    except Exception:  # noqa: BLE001 - best-effort early filler
-        return ""
-
-    lang_lines = LINES.get(language, LINES["en-IN"])
-    if kind not in lang_lines:
-        return ""
-    options = [opt for opt in lang_lines[kind] if "{doctor}" not in opt]
-    return _pick(options) if options else ""
 
 
 def start_turn(send):

@@ -20,6 +20,13 @@
 		reverse_proxy backend:7860
 	}
 
+	# Immutable cache headers for hashed Next.js static assets
+	handle /_next/static/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		root * /srv
+		file_server
+	}
+
 	# Built Next.js static export (same-origin, no CORS issues)
 	handle {
 		root * /srv

@@ -1,6 +1,8 @@
 """Dashboard CRUD & analytics service: overview KPIs, bookings, callbacks, doctors & slots."""
 from datetime import datetime, time, timedelta
 
+from sqlalchemy import func
+
 from backend.agents.directory import invalidate_directory_cache
 from backend.db.connection import get_session
 from backend.models.appointments import Appointment
@@ -21,21 +23,43 @@ def _parse_hhmm(value: str) -> time:
 
 def get_overview() -> dict:
     today = hospital_today()
+    day_start = datetime.combine(today, time.min)
+    day_end = day_start + timedelta(days=1)
     with get_session() as db:
-        all_appts = db.query(Appointment).all()
-        scheduled = [a for a in all_appts if a.status == "Scheduled"]
-        today_bookings = sum(1 for a in scheduled if a.appointment_date.date() == today)
-        pending_callbacks = (
-            db.query(CallbackRequest).filter(CallbackRequest.status == "pending").count()
+        scheduled_bookings = (
+            db.query(func.count(Appointment.id))
+            .filter(Appointment.status == "Scheduled")
+            .scalar()
+            or 0
         )
-        sessions = db.query(VoiceSession).all()
-        total_cost = round(sum(float(s.total_rupees or 0.0) for s in sessions), 2)
+        today_bookings = (
+            db.query(func.count(Appointment.id))
+            .filter(
+                Appointment.status == "Scheduled",
+                Appointment.appointment_date >= day_start,
+                Appointment.appointment_date < day_end,
+            )
+            .scalar()
+            or 0
+        )
+        pending_callbacks = (
+            db.query(func.count(CallbackRequest.id))
+            .filter(CallbackRequest.status == "pending")
+            .scalar()
+            or 0
+        )
+        total_calls, total_cost = (
+            db.query(
+                func.count(VoiceSession.id),
+                func.coalesce(func.sum(VoiceSession.total_rupees), 0.0),
+            ).one()
+        )
         return {
-            "today_bookings": today_bookings,
-            "scheduled_bookings": len(scheduled),
-            "pending_callbacks": pending_callbacks,
-            "total_calls": len(sessions),
-            "total_rupees": total_cost,
+            "today_bookings": int(today_bookings),
+            "scheduled_bookings": int(scheduled_bookings),
+            "pending_callbacks": int(pending_callbacks),
+            "total_calls": int(total_calls or 0),
+            "total_rupees": round(float(total_cost or 0.0), 2),
         }
 
 

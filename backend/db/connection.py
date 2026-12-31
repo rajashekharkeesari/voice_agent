@@ -47,8 +47,16 @@ engine = create_engine(
     DATABASE_URL,
     # SQLite needs this flag because the app uses it from more than one thread.
     connect_args={"check_same_thread": False} if IS_SQLITE else {},
-    # A hosted database closes idle connections; check each one before use.
-    pool_pre_ping=not IS_SQLITE,
+    # A hosted database (e.g. Neon) closes idle connections; tune pool and check before use.
+    **(
+        {}
+        if IS_SQLITE
+        else {
+            "pool_pre_ping": True,
+            "pool_size": int(os.getenv("DB_POOL_SIZE", "5")),
+            "max_overflow": int(os.getenv("DB_MAX_OVERFLOW", "10")),
+        }
+    ),
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

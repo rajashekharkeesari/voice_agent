@@ -106,14 +106,22 @@ def _check_sessions_key(authorization: str | None):
 runner_app.add_middleware(GZipMiddleware, minimum_size=500)
 
 _rate_buckets: dict[str, list[float]] = {}
+_rate_last_prune: float = 0.0
 _AUTH_RATE_LIMIT = 20
 _API_RATE_LIMIT = 240
 
 
 @runner_app.middleware("http")
 async def _security_and_perf_middleware(request: Request, call_next):
+    global _rate_last_prune
     path = request.url.path
     now = time.monotonic()
+
+    if now - _rate_last_prune > 120.0:
+        _rate_last_prune = now
+        stale_keys = [k for k, v in _rate_buckets.items() if not v or now - v[-1] >= 60.0]
+        for k in stale_keys:
+            _rate_buckets.pop(k, None)
 
     if path.startswith("/api/"):
         client_ip = request.client.host if request.client else "unknown"
@@ -459,8 +467,8 @@ async def transfer_call(
         if result.get("ok"):
             return result
 
-    # Graceful fallback for web calls / unconfigured SIP: queue a human handoff callback.
-    try:
+    # Graceful fallback for web calls / unconfigured SIP: queue a human handoff callback off the event loop.
+    def _create_handoff_callback() -> int:
         from backend.db.connection import get_session
         from backend.models.callback_request import CallbackRequest
 
@@ -473,7 +481,10 @@ async def transfer_call(
             )
             db.add(cb)
             db.commit()
-            cb_id = cb.id
+            return cb.id
+
+    try:
+        cb_id = await asyncio.to_thread(_create_handoff_callback)
         return {
             "ok": True,
             "mode": "callback_handoff",

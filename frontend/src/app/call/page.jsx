@@ -23,6 +23,7 @@ import {
 const VoiceOrb = dynamic(() => import("@/components/VoiceOrb"), { ssr: false });
 const WaveformBars = dynamic(() => import("@/components/WaveformBars"), { ssr: false });
 import { useToast } from "@/components/ToastProvider";
+import { useAppShell } from "@/components/AppShell";
 import { apiFetch, apiUrl, formatDuration, formatNumber, formatRupees } from "@/lib/api";
 
 const EMPTY_COST = {
@@ -43,8 +44,9 @@ const normalize = (s) => s.replace(/\s+/g, " ").trim();
 
 export default function TestCallPage() {
   const { toast } = useToast();
+  const { activeAgent: shellAgent } = useAppShell();
 
-  const [activeAgent, setActiveAgent] = useState(null);
+  const [activeAgent, setActiveAgent] = useState(shellAgent || null);
   const [callState, setCallState] = useState("idle");
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,25 +66,17 @@ export default function TestCallPage() {
   const botSeenTextRef = useRef(new Set());
 
   useEffect(() => {
+    if (shellAgent) {
+      setActiveAgent(shellAgent);
+      return;
+    }
     try {
       const cached = localStorage.getItem("carevoice-active-agent");
       if (cached) setActiveAgent(JSON.parse(cached));
     } catch {
       // ignore invalid cache
     }
-    apiFetch("/api/agents")
-      .then((list) => {
-        const current = list.find((a) => a.is_active) || list[0] || null;
-        setActiveAgent(current);
-        try {
-          if (current) localStorage.setItem("carevoice-active-agent", JSON.stringify(current));
-          else localStorage.removeItem("carevoice-active-agent");
-        } catch {
-          // ignore storage quota errors
-        }
-      })
-      .catch(() => {});
-  }, []);
+  }, [shellAgent]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });

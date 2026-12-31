@@ -21,7 +21,8 @@ from loguru import logger
 from backend.nodes import filler
 from backend.nodes.call_details import save_record
 from backend.nodes.confirmation import is_yes
-from backend.nodes.agent_runner import token_sink
+from backend.nodes.agent_runner import current_decision, token_sink
+from backend.nodes.decision import classify_turn, fast_path_decision, filler_kind_for_route
 from backend.nodes.appointment_node import appointment_node
 from backend.nodes.conditional_node import supervisor_to_appointment_condition
 from backend.nodes.supervisor_node import supervisor_node
@@ -150,21 +151,51 @@ class VoiceGraph(Runnable):
         skip_filler = filler.should_skip_filler(user_text)
         if self.on_farewell and filler.is_farewell(user_text):
             self.on_farewell()
-        # A "yes" whose tool is certain gets its line now, not after the model decides (1-5 s).
-        # Not while a talked-over turn is still running: the history it reads is not complete yet.
+
+        # Instant 0 ms / ₹0 LLM reply for pure social turns (bye, thanks, greetings, wishes).
+        if unfinished is None:
+            instant = filler.instant_social_reply(user_text, language)
+            if instant:
+                filler.end_turn(token)
+                self._language, self._last_reply = language, instant
+                self.busy = False
+                if record:
+                    self.session.first_text_sent(record)
+                    record.finish(instant, "")
+                    self.session.finish_turn(record)
+                yield instant
+                return
+        # Compute the 0 ms fast-path decision synchronously so run_turn() immediately gets
+        # tool pruning, confirmation guard, and model tiering. For ambiguous turns, run the
+        # unified decision model in parallel for filler control and fuzzy farewell detection.
         early_decision = None
+        fast = fast_path_decision(user_text, self._last_reply) if unfinished is None else None
+        decision_box = {"value": fast}
         if unfinished is None and not skip_filler:
             early = await self._early_line(user_text, language, config)
             if early:
                 speaker.say(early)
-            else:
-                async def _predict_filler():
-                    line = await filler.predict_early_line(user_text, language, self._last_reply)
-                    if line and not got_text and not speaker.said:
-                        speaker.say(line)
+            elif fast is None:
+                async def _run_decision():
+                    d = await classify_turn(user_text, self._last_reply)
+                    decision_box["value"] = d
+                    logger.debug(
+                        "Decision ({}, {} ms): route={} confirm={} farewell={} escalate={} tier={}",
+                        d.source, d.latency_ms, d.route, d.confirm, d.farewell, d.escalate, d.complexity,
+                    )
+                    if d.farewell and self.on_farewell:
+                        self.on_farewell()
+                    if d.route in ("social", "faq") or d.farewell:
+                        return
+                    kind = filler_kind_for_route(d.route)
+                    if kind and not got_text and not speaker.said:
+                        opts = [o for o in filler.LINES.get(language, filler.LINES["en-IN"]).get(kind, []) if "{doctor}" not in o]
+                        if opts:
+                            speaker.say(filler._pick(opts))
 
-                early_decision = asyncio.create_task(_predict_filler())
+                early_decision = asyncio.create_task(_run_decision())
         turn_token = current_turn.set(record)
+        decision_token = current_decision.set(fast)
         sink_token = token_sink.set(lambda text: lines.put_nowait(("token", text)))
         try:
             # The task copies the current context, so the tools see this turn's
@@ -173,6 +204,7 @@ class VoiceGraph(Runnable):
         finally:
             filler.end_turn(token)
             current_turn.reset(turn_token)
+            current_decision.reset(decision_token)
             token_sink.reset(sink_token)
 
         reply = ""
@@ -181,8 +213,11 @@ class VoiceGraph(Runnable):
         got_text = False  # anything for the caller (a tool line or the answer) arrived
 
         async def say_thinking_line():
-            """"One moment." when nothing has been said yet: the model can take 4-9 s."""
+            """"One moment." when nothing has been said yet: suppress on faq/social/farewell."""
             await asyncio.sleep(filler.THINKING_SECONDS)
+            d = decision_box["value"]
+            if d is not None and (d.farewell or d.route in ("social", "faq") or not d.turn_complete):
+                return
             if not got_text and lines.empty() and not speaker.said and not turn.done():
                 lines.put_nowait(("filler", filler.thinking_line(language)))
 

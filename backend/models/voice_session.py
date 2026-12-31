@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Column, Float, ForeignKey, Index, Integer, String, Text
 
 from backend.db.connection import Base
 
@@ -7,6 +7,9 @@ class VoiceSession(Base):
     """One call: from clicking Start to clicking Stop, with its totals."""
 
     __tablename__ = "voice_sessions"
+    __table_args__ = (
+        Index("idx_voice_sessions_started_at", "started_at"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     caller_id = Column(String, default="")
@@ -36,6 +39,9 @@ class SessionTurn(Base):
     which tools ran, how long it took and what it cost."""
 
     __tablename__ = "session_turns"
+    __table_args__ = (
+        Index("idx_session_turns_session_number", "session_id", "number"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("voice_sessions.id"), nullable=False, index=True)

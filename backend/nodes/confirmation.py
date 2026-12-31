@@ -280,7 +280,14 @@ class Confirmations:
     """The confirmation checks for one turn: what the caller just said and what the bot asked before."""
 
     def __init__(
-        self, thread_id: str, caller_text: str, last_bot_reply: str, record=None, caller_texts=None, history=None
+        self,
+        thread_id: str,
+        caller_text: str,
+        last_bot_reply: str,
+        record=None,
+        caller_texts=None,
+        history=None,
+        confirm_override: str = "none",
     ):
         """record: the record of the call (patient, upcoming appointments...), to check that an
         action belongs to the identified caller. caller_texts: everything the caller said in
@@ -295,7 +302,12 @@ class Confirmations:
         self._caller_texts = caller_texts
         self.action_executed = False  # set when a book, move or cancel tool has really run this turn
         self.last_action = None  # (tool name, it worked) of that tool
-        self.said_yes = is_yes(caller_text)
+        if confirm_override == "confirm":
+            self.said_yes = True
+        elif confirm_override == "reject":
+            self.said_yes = False
+        else:
+            self.said_yes = is_yes(caller_text)
         self.was_asked = asked_to_confirm(last_bot_reply)  # the bot asked "Shall I book it?"
         # said_yes and was_asked never decide whether a tool may run: the model judges the
         # caller's answer. They only pick the early filler line, the "call the tool now" nudge,

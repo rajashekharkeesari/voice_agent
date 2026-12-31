@@ -1,4 +1,4 @@
-﻿"""Chat models used by the agents.
+"""Chat models used by the agents.
 
 Choose the models in backend/.env:
 
@@ -61,6 +61,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 warnings.filterwarnings("ignore", message=r"`cached_content` is set")
 
 _primary_llm = None
+_simple_llm = None
 _fallback_llm = None
 _prompt_cache = None  # PromptCache, False when not used, None before the first call
 
@@ -71,7 +72,7 @@ rate_limit_guard = RateLimitGuard(int(os.getenv("LLM_REQUESTS_PER_MINUTE", _defa
 
 
 def _max_tokens() -> int:
-    return int(os.getenv("LLM_MAX_TOKENS", "300"))
+    return int(os.getenv("LLM_MAX_TOKENS", "120"))
 
 
 def _build_gemini(model: str, temperature: float, is_fallback: bool = False):
@@ -230,9 +231,26 @@ def get_prompt_cache():
     return _prompt_cache or None
 
 
-def get_agent_model(cached_content: str | None = None):
+def get_simple_llm():
+    """Fast/cheap tier model for simple turns (LLM_SIMPLE_PROVIDER / LLM_SIMPLE_MODEL).
+
+    Falls back to the primary model when no simple tier is configured.
+    """
+    global _simple_llm
+    model = os.getenv("LLM_SIMPLE_MODEL", "").strip()
+    provider = os.getenv("LLM_SIMPLE_PROVIDER", os.getenv("LLM_PROVIDER", "openai")).strip()
+    if not model:
+        return get_llm()
+    if _simple_llm is None:
+        _simple_llm = _build_llm(provider, model)
+    return _simple_llm
+
+
+def get_agent_model(cached_content: str | None = None, tier: str = "complex"):
     """The model to use for this turn.
 
+    - tier="simple": routes simple FAQ/greeting/confirmation turns to a faster cheaper
+      model when LLM_SIMPLE_MODEL is configured.
     - Primary model with the fallback behind it: if one request fails, only that
       request is retried on the fallback. Tools that already ran are not run again.
     - Fallback model alone while the primary is at its rate limit, so we don't
@@ -240,6 +258,10 @@ def get_agent_model(cached_content: str | None = None):
     - cached_content: a Gemini prefix cache holding the system prompt and tools.
       Only the primary uses it; the fallback still gets the full prompt.
     """
+    if tier == "simple" and not cached_content and os.getenv("LLM_SIMPLE_MODEL", "").strip():
+        simple = get_simple_llm()
+        fallback = get_fallback_llm()
+        return simple.with_fallbacks([fallback]) if fallback else simple
     primary, fallback = get_llm(), get_fallback_llm()
     if cached_content:
         primary = primary.model_copy(update={"cached_content": cached_content})

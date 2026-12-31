@@ -254,7 +254,11 @@ export default function SessionsPage() {
 
           <div className="max-h-[520px] flex-1 divide-y divide-[#EDF1F4] overflow-y-auto lg:max-h-none">
             {loadingList && !sessions.length ? (
-              <p className="px-4 py-8 text-xs text-[#566573]">Loading calls…</p>
+              <div className="animate-pulse space-y-2 p-3">
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="h-12 rounded bg-[#EDF1F4]" />
+                ))}
+              </div>
             ) : !filtered.length ? (
               <p className="px-4 py-8 text-xs text-[#566573]">No matching calls found.</p>
             ) : (
@@ -319,7 +323,12 @@ export default function SessionsPage() {
         {/* Right: Call Detail & Transcript (independent scroll) */}
         <section className="flex flex-col lg:col-span-8 lg:min-h-0 lg:overflow-y-auto">
           {loadingDetail ? (
-            <p className="p-6 text-sm text-[#566573]">Loading call details…</p>
+            <div className="animate-pulse space-y-4 p-6">
+              <div className="h-6 w-40 rounded bg-[#E6ECEF]" />
+              <div className="h-14 rounded bg-[#EDF1F4]" />
+              <div className="h-24 rounded bg-[#EDF1F4]" />
+              <div className="h-40 rounded bg-[#EDF1F4]" />
+            </div>
           ) : detailError ? (
             <div className="p-6 text-sm text-[#A82A2A]">{detailError}</div>
           ) : !detail ? (
