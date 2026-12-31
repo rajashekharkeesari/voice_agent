@@ -541,9 +541,16 @@ def test_the_caller_is_found_in_what_this_turn_has_just_learned(thread):
 
 
 def test_only_the_callers_own_appointment_can_be_cancelled(thread):
-    checks = Confirmations(thread, "Cancel it", "Which one?", record=RECORD_OF_RAJ, caller_texts=[])
+    checks = Confirmations(thread, "Yes, cancel it", "Shall I cancel it?", record=RECORD_OF_RAJ, caller_texts=[])
     assert checks.check("cancel_appointment", {"appointment_id": 40}) == confirmation.NOT_THEIR_APPOINTMENT
     assert checks.check("cancel_appointment", {"appointment_id": 16}) is None
+
+
+def test_booking_requires_confirmation_question(thread):
+    slot_pick = Confirmations(thread, "09:40.", "Which time would you prefer?")
+    assert slot_pick.check("book_appointment", {"patient_id": 5, "slot_id": 222}) == confirmation.ACTION_NEEDS_CONFIRMATION
+    confirmed = Confirmations(thread, "Yes.", "Shall I book Dr. Kavya Reddy on Friday at 9:40 AM?")
+    assert confirmed.check("book_appointment", {"patient_id": 5, "slot_id": 222}) is None
 
 
 @pytest.mark.parametrize(

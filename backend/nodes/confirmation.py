@@ -200,6 +200,10 @@ NOT_IDENTIFIED = (
     "The caller is not identified yet (there is no patient_id in the record), so nothing was done. "
     "Ask for their phone number and full name and identify them first."
 )
+ACTION_NEEDS_CONFIRMATION = (
+    "You have not asked the caller to confirm this action yet, so nothing was done. "
+    "Read back the doctor, date, and time and ask 'Shall I confirm it?' first."
+)
 NOT_THEIR_PATIENT_ID = (
     "That is not the patient_id of the identified caller, so nothing was done. Use the patient_id from the record."
 )
@@ -367,10 +371,15 @@ class Confirmations:
                 return self._check_register()
             return None
         if tool_name in ACTION_TOOLS:
-            # Whether the caller has agreed is the model's decision (the prompt tells it to ask
-            # first): callers say anything ("చేయండి", "You can.", "Right."), and word lists and
-            # question checks kept refusing real answers. The code only checks it is their own.
-            return self._check_owner(tool_name, arguments)
+            # Check ownership first, then require that the bot asked to confirm before mutating
+            # (so a bare slot pick like "09:40." after "Which time would you prefer?" never books).
+            # Once the bot asks to confirm, the model still judges the caller's consent wording.
+            problem = self._check_owner(tool_name, arguments)
+            if problem:
+                return problem
+            if not self.was_asked:
+                return ACTION_NEEDS_CONFIRMATION
+            return None
         return None
 
     def _has_patient(self) -> bool:

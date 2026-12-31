@@ -227,6 +227,10 @@ def instant_social_reply(user_text: str, language: str = "en-IN", last_bot_reply
     cleaned = _clean_short_phrase(user_text)
     if not cleaned:
         return ""
+    # Allow addressing the assistant by name ("Hi, Maya.", "Thanks Maya", "Good morning Maya").
+    cleaned_no_name = re.sub(r"\s+(?:maya|మాయ|माया)$", "", cleaned).strip()
+    if cleaned_no_name:
+        cleaned = cleaned_no_name
     replies = _SOCIAL_REPLIES.get(language, _SOCIAL_REPLIES["en-IN"])
     if is_farewell(user_text):
         return replies["farewell"]
