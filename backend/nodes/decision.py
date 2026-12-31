@@ -149,21 +149,6 @@ def fast_path_decision(user_text: str, last_bot_reply: str = "") -> TurnDecision
             complexity="simple",
             source="fast_path",
         )
-    if instant_social_reply(text):
-        return TurnDecision(
-            route="social",
-            confirm="none",
-            farewell=False,
-            complexity="simple",
-            source="fast_path",
-        )
-    if should_skip_filler(text) and not is_yes(text) and not _is_no(text):
-        return TurnDecision(
-            route="social",
-            confirm="none",
-            complexity="simple",
-            source="fast_path",
-        )
     if is_yes(text):
         lowered = (last_bot_reply or "").lower()
         route = "other"
@@ -183,6 +168,21 @@ def fast_path_decision(user_text: str, last_bot_reply: str = "") -> TurnDecision
         return TurnDecision(
             route="other",
             confirm="reject",
+            complexity="simple",
+            source="fast_path",
+        )
+    if instant_social_reply(text, last_bot_reply=last_bot_reply):
+        return TurnDecision(
+            route="social",
+            confirm="none",
+            farewell=False,
+            complexity="simple",
+            source="fast_path",
+        )
+    if should_skip_filler(text):
+        return TurnDecision(
+            route="social",
+            confirm="none",
             complexity="simple",
             source="fast_path",
         )

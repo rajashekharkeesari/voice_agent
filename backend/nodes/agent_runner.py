@@ -120,9 +120,10 @@ def spoken_date(match) -> str:
 def clean_reply(text: str, tool_names) -> str:
     """Remove things that must not be spoken.
 
-    The model sometimes writes a tool name into its answer, for example
-    "/update_call_state So that's Doctor Nair...". Text to speech would read it out.
+    The model sometimes writes a tool name or JSON code block into its answer.
+    Text to speech must never read raw tool calls aloud.
     """
+    text = re.sub(r"```[\s\S]*?```", "", text)
     for name in tool_names:
         text = re.sub(rf"/?\b{re.escape(name)}\b(\([^)]*\))?", "", text)
     text = ISO_DATE.sub(spoken_date, text)
