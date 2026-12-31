@@ -151,6 +151,17 @@ class LanguageTracker(FrameProcessor):
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
+        # Opt-in speculative cache warmup on interim transcripts (zero LLM/tool execution).
+        if type(frame).__name__ == "InterimTranscriptionFrame" and getattr(frame, "text", ""):
+            import os
+
+            if os.getenv("SPECULATIVE_PREFILL", "off").strip().lower() in ("on", "1", "true", "yes"):
+                text = frame.text.strip()
+                if len(text.split()) >= 3:
+                    from backend.agents.directory import get_directory
+
+                    get_directory()
+
         if isinstance(frame, TranscriptionFrame) and frame.language:
             detected = str(frame.language)
             text = (frame.text or "").strip()

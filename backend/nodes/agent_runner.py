@@ -470,6 +470,15 @@ async def warm_up():
             fixed, _ = split_prompt(build("warm-up", None, "en-IN", directory))
             cache.name_for(",".join(tool.name for tool in node_tools), fixed, node_tools)
 
+    # Optional startup TLS/HTTP keep-alive ping (LLM_WARM_PING=on) so Turn 1 skips cold handshake (~150-300 ms).
+    if os.getenv("LLM_WARM_PING", "off").strip().lower() in ("on", "1", "true", "yes"):
+        try:
+            model = get_agent_model()
+            await asyncio.wait_for(model.ainvoke([HumanMessage(content="ok")]), timeout=5.0)
+            logger.info("LLM TLS keep-alive warm ping completed.")
+        except Exception as error:  # noqa: BLE001 - best-effort warm-up only
+            logger.debug("LLM warm ping skipped ({!r})", error)
+
 
 async def load_directory() -> str:
     """The hospital directory for the prompt (cached; see agents/directory.py)."""
