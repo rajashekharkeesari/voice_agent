@@ -63,12 +63,16 @@ export default function WhatsAppPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Per-clinic WhatsApp Business Cloud API settings
+  // Per-clinic WhatsApp Business settings (Meta Cloud API or Twilio)
   const [waEnabled, setWaEnabled] = useState(false);
+  const [waProvider, setWaProvider] = useState("meta");
   const [phoneNumberId, setPhoneNumberId] = useState("");
   const [businessAccountId, setBusinessAccountId] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [verifyToken, setVerifyToken] = useState("");
+  const [twilioSid, setTwilioSid] = useState("");
+  const [twilioToken, setTwilioToken] = useState("");
+  const [twilioFrom, setTwilioFrom] = useState("whatsapp:+14155238886");
   const [showToken, setShowToken] = useState(false);
   const [showVerify, setShowVerify] = useState(false);
   const [configured, setConfigured] = useState(false);
@@ -107,10 +111,14 @@ export default function WhatsAppPage() {
       if (wa) {
         setWaEnabled(Boolean(wa.enabled));
         setConfigured(Boolean(wa.configured));
+        setWaProvider(wa.config?.provider || "meta");
         setPhoneNumberId(wa.config?.phone_number_id || "");
         setBusinessAccountId(wa.config?.business_account_id || "");
         setAccessToken(wa.config?.access_token || "");
         setVerifyToken(wa.config?.verify_token || "");
+        setTwilioSid(wa.config?.twilio_account_sid || "");
+        setTwilioToken(wa.config?.twilio_auth_token || "");
+        setTwilioFrom(wa.config?.twilio_from_number || "whatsapp:+14155238886");
       }
 
       if (current) {
@@ -208,10 +216,14 @@ export default function WhatsAppPage() {
         body: JSON.stringify({
           enabled: waEnabled,
           config: {
+            provider: waProvider,
             phone_number_id: phoneNumberId,
             business_account_id: businessAccountId,
             access_token: accessToken,
             verify_token: verifyToken,
+            twilio_account_sid: twilioSid,
+            twilio_auth_token: twilioToken,
+            twilio_from_number: twilioFrom,
           },
         }),
       });
@@ -327,21 +339,90 @@ export default function WhatsAppPage() {
               WhatsApp account connection
             </h2>
             <p className="text-xs text-[#566573]">
-              Enter the credentials from Meta Business Suite → WhatsApp Manager.
+              {waProvider === "twilio"
+                ? "Enter your Twilio Account SID, Auth Token, and WhatsApp sender number."
+                : "Enter the credentials from Meta Business Suite → WhatsApp Manager."}
             </p>
           </div>
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#18222B]">
-            <input
-              type="checkbox"
-              checked={waEnabled}
-              onChange={(e) => setWaEnabled(e.target.checked)}
-              className="h-4 w-4 accent-[#0F6E6E]"
-            />
-            Enable WhatsApp
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded border border-[#DCE3E8] bg-[#F4F6F8] p-0.5 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setWaProvider("meta")}
+                className={`rounded px-2.5 py-1 transition ${waProvider === "meta" ? "bg-white text-[#18222B] shadow-sm" : "text-[#566573]"}`}
+              >
+                Meta Cloud API
+              </button>
+              <button
+                type="button"
+                onClick={() => setWaProvider("twilio")}
+                className={`rounded px-2.5 py-1 transition ${waProvider === "twilio" ? "bg-white text-[#18222B] shadow-sm" : "text-[#566573]"}`}
+              >
+                Twilio
+              </button>
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#18222B]">
+              <input
+                type="checkbox"
+                checked={waEnabled}
+                onChange={(e) => setWaEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[#0F6E6E]"
+              />
+              Enable WhatsApp
+            </label>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {waProvider === "twilio" ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                Twilio Account SID *
+              </label>
+              <input
+                className="input-field font-mono text-xs"
+                placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxx"
+                value={twilioSid}
+                onChange={(e) => setTwilioSid(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                Twilio WhatsApp From Number *
+              </label>
+              <input
+                className="input-field font-mono text-xs"
+                placeholder="whatsapp:+14155238886"
+                value={twilioFrom}
+                onChange={(e) => setTwilioFrom(e.target.value)}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                Twilio Auth Token *
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  type={showToken ? "text" : "password"}
+                  className="input-field pr-9 font-mono text-xs"
+                  placeholder="Your Twilio Auth Token"
+                  value={twilioToken}
+                  onChange={(e) => setTwilioToken(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowToken((v) => !v)}
+                  className="absolute right-2.5 text-[#566573] hover:text-[#18222B]"
+                  aria-label="Toggle auth token visibility"
+                >
+                  {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${waProvider === "twilio" ? "hidden" : ""}`}>
           <div>
             <label className="mb-1 block text-xs font-medium text-[#18222B]">
               Phone Number ID *

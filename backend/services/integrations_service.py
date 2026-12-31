@@ -35,10 +35,14 @@ _DEFAULT_CONFIGS = {
         "sender_id": "",
     },
     "whatsapp": {
+        "provider": "meta",  # "meta" | "twilio"
         "phone_number_id": "",
         "business_account_id": "",
         "access_token": "",
         "verify_token": "",
+        "twilio_account_sid": "",
+        "twilio_auth_token": "",
+        "twilio_from_number": "whatsapp:+14155238886",
     },
 }
 
@@ -66,8 +70,14 @@ def _parse_config(raw: str, channel: str) -> dict:
     return base
 
 
+def _required_fields_for(channel: str, config: dict) -> tuple[str, ...]:
+    if channel == "whatsapp" and str(config.get("provider") or "meta").strip().lower() == "twilio":
+        return ("twilio_account_sid", "twilio_auth_token", "twilio_from_number")
+    return _REQUIRED_FIELDS.get(channel, ())
+
+
 def _is_configured(channel: str, config: dict) -> bool:
-    return all(bool(str(config.get(f, "")).strip()) for f in _REQUIRED_FIELDS.get(channel, ()))
+    return all(bool(str(config.get(f, "")).strip()) for f in _required_fields_for(channel, config))
 
 
 def _format_row(channel: str, row: IntegrationConfig | None) -> dict:
@@ -189,7 +199,7 @@ def test_integration(owner_id: int | None, channel: str) -> dict:
     all_cfg = get_all_integrations(owner_id)
     entry = all_cfg[ch]
     cfg = entry["config"]
-    missing = [f for f in _REQUIRED_FIELDS.get(ch, ()) if not str(cfg.get(f, "")).strip()]
+    missing = [f for f in _required_fields_for(ch, cfg) if not str(cfg.get(f, "")).strip()]
     if missing:
         labels = {
             "phone_number": "Phone Number / Channel ID",
@@ -198,6 +208,9 @@ def test_integration(owner_id: int | None, channel: str) -> dict:
             "phone_number_id": "Phone Number ID",
             "business_account_id": "Business Account ID",
             "access_token": "Access Token",
+            "twilio_account_sid": "Twilio Account SID",
+            "twilio_auth_token": "Twilio Auth Token",
+            "twilio_from_number": "Twilio WhatsApp From Number",
         }
         readable = ", ".join(labels.get(m, m) for m in missing)
         return {

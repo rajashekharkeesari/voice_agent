@@ -12,6 +12,7 @@ Supported env vars (all optional):
 import json
 import os
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from base64 import b64encode
@@ -34,12 +35,35 @@ def _post_json(url: str, payload: dict):
         logger.warning("Webhook {} failed ({}).", url, error)
 
 
-def _send_twilio(to_phone: str, body: str):
+def _load_twilio_config() -> dict | None:
+    """Return Twilio WhatsApp credentials from live IntegrationConfig UI (or TWILIO_* env vars)."""
+    try:
+        from backend.services.integrations_service import get_live_integration
+
+        wa = get_live_integration("whatsapp")
+        if wa and str(wa.get("provider") or "meta").strip().lower() == "twilio":
+            sid = str(wa.get("twilio_account_sid") or "").strip()
+            token = str(wa.get("twilio_auth_token") or "").strip()
+            sender = str(wa.get("twilio_from_number") or "").strip()
+            if sid and token and sender:
+                if not sender.startswith("whatsapp:"):
+                    sender = f"whatsapp:{sender}"
+                return {"sid": sid, "token": token, "sender": sender}
+    except Exception as error:  # noqa: BLE001
+        logger.debug("Could not load Twilio UI config ({}).", error)
     sid = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
     token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
     sender = os.getenv("TWILIO_FROM_NUMBER", "").strip()
-    if not (sid and token and sender and to_phone):
+    if sid and token and sender:
+        return {"sid": sid, "token": token, "sender": sender}
+    return None
+
+
+def _send_twilio(to_phone: str, body: str):
+    cfg = _load_twilio_config()
+    if not (cfg and to_phone and body):
         return
+    sid, token, sender = cfg["sid"], cfg["token"], cfg["sender"]
     digits = "".join(ch for ch in to_phone if ch.isdigit())
     if len(digits) == 10:
         to_number = f"+91{digits}"
@@ -64,6 +88,9 @@ def _send_twilio(to_phone: str, body: str):
     try:
         with urllib.request.urlopen(req, timeout=5) as resp:
             logger.info("Twilio notification sent -> HTTP {}", resp.status)
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        logger.warning("Twilio notification failed (HTTP {}): {}", error.code, detail)
     except Exception as error:  # noqa: BLE001 - never break bookings for notifications
         logger.warning("Twilio notification failed ({}).", error)
 
@@ -85,7 +112,9 @@ def _load_meta_whatsapp_config() -> dict | None:
     try:
         from backend.services.integrations_service import get_live_integration
 
-        return get_live_integration("whatsapp")
+        wa = get_live_integration("whatsapp")
+        if wa and str(wa.get("provider") or "meta").strip().lower() == "meta":
+            return wa
     except Exception as error:  # noqa: BLE001 - never break bookings for notifications
         logger.debug("Could not load WhatsApp integration config ({}).", error)
     return None
@@ -151,9 +180,8 @@ def notify_appointment_event(
     }
     if webhook_url:
         _run_bg(_post_json, webhook_url, payload)
-    if message and patient_phone and os.getenv("TWILIO_ACCOUNT_SID", "").strip():
-        _run_bg(_send_twilio, patient_phone, message)
     if message and patient_phone:
+        _run_bg(_send_twilio, patient_phone, message)
         _run_bg(_send_meta_whatsapp, patient_phone, message)
 
 
