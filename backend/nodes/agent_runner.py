@@ -595,7 +595,7 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
         try:
             async for msg, _ in agent.astream(
                 {"messages": given},
-                config={"callbacks": callbacks, "recursion_limit": 8},
+                config={"callbacks": callbacks, "recursion_limit": 5},
                 stream_mode="messages",
             ):
                 # Only the model's text (also when the same chunk carries a tool call). Tool calls and
@@ -616,7 +616,7 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
                     # ~3,500 input tokens) and speak the deterministic confirmation from action_reply().
                     break
         except GraphRecursionError:
-            logger.warning("Agent hit recursion_limit=8 for thread={}; stopping turn cleanly.", thread_id)
+            logger.warning("Agent hit recursion_limit=5 for thread={}; stopping turn cleanly.", thread_id)
         sentences.finish()
         return sentences
 
