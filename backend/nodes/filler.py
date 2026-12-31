@@ -238,7 +238,7 @@ def instant_social_reply(user_text: str, language: str = "en-IN", last_bot_reply
         return replies["evening"]
     if any(p in cleaned for p in ("how are you", "how are u", "how r u", "कैसे हैं", "ఎలా ఉన్నారు")):
         return replies["how_are_you"]
-    if cleaned in ("thank you", "thanks", "thanks a lot", "thank you so much", "thx", "tq", "tysm", "धन्यवाद", "शुक्रिया", "ధన్యవాదాలు"):
+    if cleaned in ("thank you", "thanks", "thanks a lot", "thank you so much", "thx", "tq", "tysm", "धन्यवाद", "शुक्रिया", "ధన్యవాదాలు", "ధన్యవాదములు"):
         return replies["thanks"]
     if cleaned in ("hi", "hello", "hey", "namaste", "नमस्ते", "నమస్కారం"):
         return replies["greeting"]

@@ -61,6 +61,7 @@ class SessionTurn(Base):
     speech_start_to_audio_ms = Column(Integer)  # caller starts speaking -> first audio
     stt_ms = Column(Integer)
     turn_wait_ms = Column(Integer)
+    prev_turn_wait_ms = Column(Integer)  # time spent waiting behind a previous interrupted turn
     first_response_ms = Column(Integer, default=0)  # agent start -> first words to the voice
     total_ms = Column(Integer, default=0)  # agent start -> full answer
     llm_ms = Column(Integer, default=0)  # time spent waiting for the model

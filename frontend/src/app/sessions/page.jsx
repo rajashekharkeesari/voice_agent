@@ -20,6 +20,7 @@ const LATENCY_STEPS = [
   ["speech_start_to_audio_ms", "Speech to audio"],
   ["stt_ms", "STT"],
   ["turn_wait_ms", "Turn detect"],
+  ["prev_turn_wait_ms", "Prev-turn wait"],
   ["llm_ttft_ms", "LLM TTFT"],
   ["llm_ms", "LLM total"],
   ["tools_ms", "Tools"],

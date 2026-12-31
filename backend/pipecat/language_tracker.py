@@ -111,14 +111,39 @@ class CallLanguage:
 
     def __init__(self, code: str = DEFAULT_LANGUAGE):
         self.code = code
+        self.locked = False
+        self._streak = 0
+        self._last_detected = code
+
+
+_EXPLICIT_SWITCH = {
+    "en-IN": ("speak in english", "in english", "english please", "english lo"),
+    "hi-IN": ("speak in hindi", "in hindi", "hindi me", "hindi mein", "हिंदी में"),
+    "te-IN": ("speak in telugu", "in telugu", "telugu lo", "తెలుగులో"),
+}
+
+
+def _explicit_language_switch(text: str) -> str:
+    lowered = (text or "").lower()
+    for code, phrases in _EXPLICIT_SWITCH.items():
+        if any(p in lowered for p in phrases):
+            return code
+    return ""
 
 
 class LanguageTracker(FrameProcessor):
-    """Place it right after speech-to-text. It passes every frame on unchanged."""
+    """Place it right after speech-to-text. It passes every frame on unchanged.
+
+    Set LOCK_CALL_LANGUAGE=on to lock the call language after 2 matching sentences
+    (explicit switch requests like 'speak in Telugu' always unlock and switch).
+    """
 
     def __init__(self, call_language: CallLanguage):
+        import os
+
         super().__init__()
         self._call_language = call_language
+        self._lock_enabled = os.getenv("LOCK_CALL_LANGUAGE", "off").strip().lower() in ("on", "1", "true", "yes")
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -126,11 +151,29 @@ class LanguageTracker(FrameProcessor):
         if isinstance(frame, TranscriptionFrame) and frame.language:
             detected = str(frame.language)
             text = (frame.text or "").strip()
-            self._call_language.code = reply_language(
-                detected=detected,
-                current=self._call_language.code,
-                last_bot_reply="",
-                caller_text=text,
-            )
+            explicit = _explicit_language_switch(text)
+            if explicit:
+                self._call_language.code = explicit
+                self._call_language.locked = True
+                self._call_language._last_detected = explicit
+                self._call_language._streak = 2
+            elif self._lock_enabled and self._call_language.locked:
+                pass
+            else:
+                next_code = reply_language(
+                    detected=detected,
+                    current=self._call_language.code,
+                    last_bot_reply="",
+                    caller_text=text,
+                )
+                self._call_language.code = next_code
+                if self._lock_enabled:
+                    if next_code == self._call_language._last_detected and len(_words(text)) >= 3:
+                        self._call_language._streak += 1
+                        if self._call_language._streak >= 2:
+                            self._call_language.locked = True
+                    else:
+                        self._call_language._last_detected = next_code
+                        self._call_language._streak = 1
 
         await self.push_frame(frame, direction)

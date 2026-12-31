@@ -9,7 +9,7 @@ from backend.services.call_analytics import analyze_session
 # SessionTurn columns that come straight from a turn dict (see TurnRecord.to_dict).
 TURN_FIELDS = (
     "number", "kind", "user_text", "language", "filler", "reply",
-    "end_to_end_ms", "speech_start_to_audio_ms", "stt_ms", "turn_wait_ms", "first_response_ms", "total_ms",
+    "end_to_end_ms", "speech_start_to_audio_ms", "stt_ms", "turn_wait_ms", "prev_turn_wait_ms", "first_response_ms", "total_ms",
     "llm_ms", "llm_ttft_ms", "tools_ms", "tts_ms",
     "llm_requests", "llm_input_tokens", "llm_cached_tokens", "llm_output_tokens", "llm_rupees",
     "tts_characters", "tts_rupees", "stt_seconds", "stt_characters", "stt_rupees", "total_rupees",

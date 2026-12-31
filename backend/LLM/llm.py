@@ -156,6 +156,7 @@ def _build_groq(model: str, temperature: float, is_fallback: bool = False):
         # No retries when there is a fallback: on a 429 the client waited 12-25 s for Groq;
         # now the fallback answers at once.
         max_retries=0 if has_fallback else 2,
+        timeout=float(os.getenv("GROQ_TIMEOUT_SECONDS", "6")),
         extra_body={"reasoning_effort": reasoning_effort} if reasoning_effort else None,
     )
 

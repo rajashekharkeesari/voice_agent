@@ -1207,7 +1207,8 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                     ShortAnswerTurnStop(
                         turn_analyzer=LocalSmartTurnAnalyzerV3(
                             params=SmartTurnParams(stop_secs=SMART_TURN_STOP_SECS)
-                        )
+                        ),
+                        get_last_bot_reply=lambda: graph._last_reply,
                     )
                 ],
             ),

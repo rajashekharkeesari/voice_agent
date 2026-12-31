@@ -11,6 +11,8 @@ Pipecat calls the graph through `compiled_graph` (see VoiceGraph below).
 """
 
 import asyncio
+import os
+import time
 from typing import Any, AsyncIterator
 
 from langchain_core.runnables import Runnable
@@ -61,8 +63,8 @@ def _caller_text_before_last_reply(messages: list) -> str:
     return ""
 
 
-# How long a new turn waits for a talked-over turn to finish (one model answer plus tools).
-UNFINISHED_WAIT_SECONDS = 20
+# Max time a new turn waits for a talked-over turn to finish (capped to prevent 17s stalls).
+UNFINISHED_WAIT_SECONDS = float(os.getenv("UNFINISHED_WAIT_SECONDS", "6"))
 
 
 def _log_failure(task: asyncio.Task):
@@ -207,7 +209,7 @@ class VoiceGraph(Runnable):
         try:
             # The task copies the current context, so the tools see this turn's
             # speaker and record, and run_turn streams tokens into `lines`.
-            turn = asyncio.create_task(self._after(unfinished, self.ainvoke(input, config)))
+            turn = asyncio.create_task(self._after(unfinished, self.ainvoke(input, config), record))
         finally:
             filler.end_turn(token)
             current_turn.reset(turn_token)
@@ -280,13 +282,16 @@ class VoiceGraph(Runnable):
                 self.session.finish_turn(record)
 
     @staticmethod
-    async def _after(unfinished: asyncio.Task | None, next_turn):
+    async def _after(unfinished: asyncio.Task | None, next_turn, record=None):
         """Run next_turn once the talked-over turn has finished (at most UNFINISHED_WAIT_SECONDS)."""
         if unfinished is not None:
+            wait_start = time.perf_counter()
             try:
                 await asyncio.wait_for(asyncio.shield(unfinished), timeout=UNFINISHED_WAIT_SECONDS)
             except Exception as error:  # noqa: BLE001 - a slow or failed turn must not block the next one
                 logger.warning("The talked-over turn did not finish cleanly ({!r}).", error)
+            if record is not None:
+                record.prev_turn_wait_ms = round((time.perf_counter() - wait_start) * 1000)
         return await next_turn
 
     async def _early_line(self, user_text: str, language: str, config) -> str:
