@@ -263,6 +263,18 @@ def session_details(session_id: int, authorization: str | None = Header(default=
     return details
 
 
+@runner_app.get("/api/integrations/inbound/lookup")
+def api_inbound_lookup(phone_number: str, authorization: str | None = Header(default=None)):
+    """Resolve an active clinic's inbound integration by dialed phone number without restarting."""
+    _check_sessions_key(authorization)
+    from backend.services.integrations_service import find_inbound_by_phone
+
+    match = find_inbound_by_phone(phone_number)
+    if match is None:
+        raise HTTPException(status_code=404, detail="No enabled inbound integration for this number")
+    return {"found": True, **match}
+
+
 @runner_app.get("/api/callbacks")
 def list_callbacks(authorization: str | None = Header(default=None)):
     """Pending and completed human callback requests, newest first."""

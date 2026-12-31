@@ -1,12 +1,27 @@
 """Per-clinic configuration storage for Inbound, Outbound, and WhatsApp integrations."""
 import json
 import secrets
+import time
 from datetime import datetime, timezone
 
 from backend.db.connection import get_session
 from backend.models.integration_config import IntegrationConfig
 
 VALID_CHANNELS = {"inbound", "outbound", "whatsapp"}
+_CACHE_TTL_SECONDS = 60.0
+_live_cache: dict[tuple[str, int | None], tuple[float, dict | None]] = {}
+
+
+def _invalidate_cache(channel: str | None = None) -> None:
+    if channel is None:
+        _live_cache.clear()
+        return
+    for key in [k for k in _live_cache if k[0] == channel]:
+        _live_cache.pop(key, None)
+
+
+def _digits_only(phone: str) -> str:
+    return "".join(ch for ch in (phone or "") if ch.isdigit())
 
 _DEFAULT_CONFIGS = {
     "inbound": {
@@ -117,7 +132,54 @@ def save_integration(
             row.config_json = json.dumps(merged)
             row.updated_at = _now()
         db.commit()
+        _invalidate_cache(ch)
         return _format_row(ch, row)
+
+
+def get_live_integration(channel: str, owner_id: int | None = None) -> dict | None:
+    """Return enabled config dict for a channel from a 60s cache (invalidated immediately on save)."""
+    ch = (channel or "").strip().lower()
+    if ch not in VALID_CHANNELS:
+        return None
+    cache_key = (ch, owner_id)
+    now = time.monotonic()
+    cached = _live_cache.get(cache_key)
+    if cached and (now - cached[0]) < _CACHE_TTL_SECONDS:
+        return cached[1]
+    with get_session() as db:
+        q = db.query(IntegrationConfig).filter(
+            IntegrationConfig.channel == ch,
+            IntegrationConfig.enabled.is_(True),
+        )
+        if owner_id is not None:
+            q = q.filter(IntegrationConfig.owner_id == owner_id)
+        row = q.order_by(IntegrationConfig.id.desc()).first()
+        result = _parse_config(row.config_json, ch) if row else None
+        if result and not _is_configured(ch, result):
+            result = None
+    _live_cache[cache_key] = (now, result)
+    return result
+
+
+def find_inbound_by_phone(phone_number: str) -> dict | None:
+    """Resolve an enabled inbound integration by dialed phone number (zero-restart webhook routing)."""
+    target = _digits_only(phone_number)
+    if not target:
+        return None
+    target_tail = target[-10:] if len(target) >= 10 else target
+    with get_session() as db:
+        rows = (
+            db.query(IntegrationConfig)
+            .filter(IntegrationConfig.channel == "inbound", IntegrationConfig.enabled.is_(True))
+            .order_by(IntegrationConfig.id.desc())
+            .all()
+        )
+        for row in rows:
+            cfg = _parse_config(row.config_json, "inbound")
+            stored = _digits_only(cfg.get("phone_number", ""))
+            if stored and (stored == target or stored.endswith(target_tail) or target.endswith(stored)):
+                return {"owner_id": row.owner_id, "config": cfg}
+    return None
 
 
 def test_integration(owner_id: int | None, channel: str) -> dict:

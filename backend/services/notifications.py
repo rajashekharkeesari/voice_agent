@@ -77,29 +77,15 @@ def _format_whatsapp_digits(to_phone: str) -> str:
 
 
 def _load_meta_whatsapp_config() -> dict | None:
-    """Return enabled Meta WhatsApp Cloud API credentials from IntegrationConfig (or env)."""
+    """Return enabled Meta WhatsApp Cloud API credentials from env or live IntegrationConfig cache."""
     env_phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
     env_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
     if env_phone_id and env_token:
         return {"phone_number_id": env_phone_id, "access_token": env_token}
     try:
-        from backend.db.connection import get_session
-        from backend.models.integration_config import IntegrationConfig
+        from backend.services.integrations_service import get_live_integration
 
-        with get_session() as db:
-            row = (
-                db.query(IntegrationConfig)
-                .filter(IntegrationConfig.channel == "whatsapp", IntegrationConfig.enabled.is_(True))
-                .order_by(IntegrationConfig.id.desc())
-                .first()
-            )
-            if not row:
-                return None
-            cfg = json.loads(row.config_json or "{}")
-            phone_id = str(cfg.get("phone_number_id") or "").strip()
-            token = str(cfg.get("access_token") or "").strip()
-            if phone_id and token:
-                return {"phone_number_id": phone_id, "access_token": token}
+        return get_live_integration("whatsapp")
     except Exception as error:  # noqa: BLE001 - never break bookings for notifications
         logger.debug("Could not load WhatsApp integration config ({}).", error)
     return None
