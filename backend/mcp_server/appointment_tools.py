@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime
 
 from backend.db.connection import get_session
@@ -83,15 +84,23 @@ def register_appointment_tools(mcp):
             # The slot is now occupied: it no longer shows in list_available_slots.
             info = _appointment_dict(appointment)
             patient = db.get(Patient, patient_id)
-            notify_appointment_event(
-                "booked",
-                appointment_id=appointment.id,
-                patient_id=patient_id,
-                doctor_id=doctor_id,
-                appointment_date=info["appointment_date"],
-                patient_phone=(patient.phone_number if patient else ""),
-                message=f"Confirmed: appointment #{appointment.id} booked for {info['day']}.",
-            )
+            patient_phone = patient.phone_number if patient else ""
+            appt_id = appointment.id
+            appt_date = info["appointment_date"]
+            appt_day = info["day"]
+            threading.Thread(
+                target=notify_appointment_event,
+                args=("booked",),
+                kwargs={
+                    "appointment_id": appt_id,
+                    "patient_id": patient_id,
+                    "doctor_id": doctor_id,
+                    "appointment_date": appt_date,
+                    "patient_phone": patient_phone,
+                    "message": f"Confirmed: appointment #{appt_id} booked for {appt_day}.",
+                },
+                daemon=True,
+            ).start()
             return {"success": True, "appointment": info}
 
     @mcp.tool()
