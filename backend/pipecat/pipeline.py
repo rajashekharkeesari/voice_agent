@@ -1070,12 +1070,12 @@ def api_generate_slots(
 LIKELY_LANGUAGES = ["en-IN", "hi-IN", "te-IN"]
 
 VOICE = "Avinash"  # every timbre-v3.0 voice speaks all languages
-AUDIO_OUT_SAMPLE_RATE = 24000  # the bot's audio; the cached greeting uses the same rate
+AUDIO_OUT_SAMPLE_RATE = int(os.getenv("AUDIO_OUT_SAMPLE_RATE", "16000"))  # 16 kHz = 33% fewer bytes than 24 kHz
 COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
 # Seconds of silence before the voice detector says the caller stopped speaking.
-VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.40"))
-# Max silence Smart Turn v3 waits on an ambiguous pause (default was 3.0 s).
-SMART_TURN_STOP_SECS = float(os.getenv("SMART_TURN_STOP_SECS", "1.0"))
+VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.28"))
+# Max silence Smart Turn v3 waits on an ambiguous pause.
+SMART_TURN_STOP_SECS = float(os.getenv("SMART_TURN_STOP_SECS", "0.45"))
 # Balanced for laptop/mobile mics: picks up normal speech reliably without hair-trigger pops.
 VAD_START_SECS = float(os.getenv("VAD_START_SECS", "0.12"))
 VAD_CONFIDENCE = float(os.getenv("VAD_CONFIDENCE", "0.55"))
@@ -1130,7 +1130,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             api_key=deepgram_key,
             model=os.getenv("DEEPGRAM_MODEL", "nova-3"),
             language=os.getenv("DEEPGRAM_LANGUAGE", "multi"),
-            endpointing_ms=int(os.getenv("DEEPGRAM_ENDPOINTING_MS", "250")),
+            endpointing_ms=int(os.getenv("DEEPGRAM_ENDPOINTING_MS", "150")),
         )
     else:
         # Only sends audio while the caller speaks (speech-to-text is billed per second).
