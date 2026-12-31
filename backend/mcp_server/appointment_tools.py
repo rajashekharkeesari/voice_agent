@@ -35,6 +35,35 @@ def _parse_date(text):
     return None
 
 
+def _format_whatsapp_message(event: str, patient, doctor_id: int | None, appt_day: str, appt_dt=None) -> str:
+    """Friendly WhatsApp message matching the dashboard templates."""
+    from backend.agents.directory import doctor_name
+    from backend.agents.prompts import HOSPITAL_NAME
+    from backend.services.knowledge_service import get_active_agent
+
+    pname = (getattr(patient, "name", "") or "there").strip()
+    doc = (doctor_name(doctor_id) if doctor_id else "") or "your doctor"
+    active = None
+    try:
+        active = get_active_agent()
+    except Exception:  # noqa: BLE001
+        active = None
+    hospital = (active or {}).get("business_name") or HOSPITAL_NAME
+
+    when = appt_day
+    if appt_dt is not None and (getattr(appt_dt, "hour", 0) or getattr(appt_dt, "minute", 0)):
+        time_str = appt_dt.strftime("%I:%M %p").lstrip("0")
+        when = f"{appt_day} at {time_str}"
+
+    if event == "booked":
+        return f"Hi {pname}, your appointment with {doc} at {hospital} is confirmed for {when}."
+    if event == "rescheduled":
+        return f"Hi {pname}, your appointment with {doc} at {hospital} has been rescheduled to {when}."
+    if event == "cancelled":
+        return f"Hi {pname}, your appointment with {doc} at {hospital} on {when} has been cancelled."
+    return f"Hi {pname}, update for your appointment with {doc} at {hospital}: {when}."
+
+
 def _appointment_dict(appointment):
     return {
         "id": appointment.id,
@@ -97,7 +126,7 @@ def register_appointment_tools(mcp):
                     "doctor_id": doctor_id,
                     "appointment_date": appt_date,
                     "patient_phone": patient_phone,
-                    "message": f"Confirmed: appointment #{appt_id} booked for {appt_day}.",
+                    "message": _format_whatsapp_message("booked", patient, doctor_id, appt_day, appointment.appointment_date),
                 },
                 daemon=True,
             ).start()
@@ -129,7 +158,13 @@ def register_appointment_tools(mcp):
                 doctor_id=appointment.doctor_id,
                 appointment_date=appointment.appointment_date.isoformat(),
                 patient_phone=(patient.phone_number if patient else ""),
-                message=f"Your appointment #{appointment.id} has been cancelled.",
+                message=_format_whatsapp_message(
+                    "cancelled",
+                    patient,
+                    appointment.doctor_id,
+                    day_name(appointment.appointment_date),
+                    appointment.appointment_date,
+                ),
             )
             return {"success": True, "status": appointment.status}
 
@@ -172,7 +207,13 @@ def register_appointment_tools(mcp):
                 doctor_id=appt.doctor_id,
                 appointment_date=info["appointment_date"],
                 patient_phone=(patient.phone_number if patient else ""),
-                message=f"Updated: appointment #{appt.id} moved to {info['day']}.",
+                message=_format_whatsapp_message(
+                    "rescheduled",
+                    patient,
+                    appt.doctor_id,
+                    info["day"],
+                    appt.appointment_date,
+                ),
             )
             return {
                 "success": True,
