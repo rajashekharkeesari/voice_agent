@@ -477,6 +477,15 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     messages = [SystemMessage(content=fixed)]
     if live:
         messages.append(HumanMessage(content=f"{CALL_DETAILS_NOTE}\n{live}"))
+    from backend.services.phone_number import spoken_digits
+
+    heard_digits = spoken_digits(state.input)
+    if len(heard_digits) >= 7:
+        spaced = " ".join(heard_digits)
+        hint = (
+            f"[System phone check: the caller said exactly {len(heard_digits)} digits ({spaced}).]"
+        )
+        messages.append(HumanMessage(content=hint))
     messages += history_messages(state) + [HumanMessage(content=state.input)]
 
     sink = token_sink.get()
