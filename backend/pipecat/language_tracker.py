@@ -120,9 +120,18 @@ class CallLanguage:
 
 
 _EXPLICIT_SWITCH = {
-    "en-IN": ("speak in english", "in english", "english please", "english lo"),
-    "hi-IN": ("speak in hindi", "in hindi", "hindi me", "hindi mein", "हिंदी में"),
-    "te-IN": ("speak in telugu", "in telugu", "telugu lo", "తెలుగులో"),
+    "en-IN": (
+        "speak in english", "in english", "english please", "english lo",
+        "ఇంగ్లీష్ లో", "ఇంగ్లీష్‌లో", "ఇంగ్లీషులో", "इंग्लिश में", "अंग्रेजी में", "अंग्रेज़ी में",
+    ),
+    "hi-IN": (
+        "speak in hindi", "in hindi", "hindi me", "hindi mein", "hindi lo",
+        "हिंदी में", "हिन्दी में", "హిందీమే", "హిందీలో", "హిందీ లో", "హిందీ మాట్లాడ",
+    ),
+    "te-IN": (
+        "speak in telugu", "in telugu", "telugu lo", "telugu me", "telugu mein",
+        "తెలుగులో", "తెలుగు లో", "తెలుగు మాట్లాడ", "तेलुगु में", "तेलुगू में",
+    ),
 }
 
 
