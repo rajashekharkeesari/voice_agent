@@ -254,6 +254,18 @@ def delete_custom_tool(tool_id: int) -> bool:
     return True
 
 
+# Shared keep-alive aiohttp session (removes ~50-200 ms cold TLS handshake per custom tool call).
+_http_session: aiohttp.ClientSession | None = None
+
+
+def _get_http_session() -> aiohttp.ClientSession:
+    global _http_session
+    if _http_session is None or _http_session.closed:
+        connector = aiohttp.TCPConnector(limit=20, ttl_dns_cache=300, keepalive_timeout=60)
+        _http_session = aiohttp.ClientSession(connector=connector)
+    return _http_session
+
+
 async def execute_custom_tool(tool_spec: dict, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     """Invoke a CustomTool's HTTP endpoint and return a JSON-serializable result dict."""
     args = arguments or {}
@@ -262,7 +274,7 @@ async def execute_custom_tool(tool_spec: dict, arguments: dict[str, Any] | None 
     headers = dict(tool_spec.get("headers") or {})
     timeout_s = max(2, min(30, int(tool_spec.get("timeout_seconds") or 10)))
 
-    request_kwargs: dict[str, Any] = {"headers": headers}
+    request_kwargs: dict[str, Any] = {"headers": headers, "timeout": aiohttp.ClientTimeout(total=timeout_s)}
     if method in {"GET", "DELETE"}:
         # Query params must be strings/numbers
         request_kwargs["params"] = {
@@ -275,22 +287,21 @@ async def execute_custom_tool(tool_spec: dict, arguments: dict[str, Any] | None 
 
     started = time.perf_counter()
     try:
-        timeout = aiohttp.ClientTimeout(total=timeout_s)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.request(method, url, **request_kwargs) as resp:
-                ms = round((time.perf_counter() - started) * 1000)
-                raw_text = await resp.text()
-                try:
-                    body: Any = json.loads(raw_text)
-                except Exception:  # noqa: BLE001
-                    body = raw_text[:2000]
-                ok = 200 <= resp.status < 300
-                return {
-                    "success": ok,
-                    "status_code": resp.status,
-                    "latency_ms": ms,
-                    "response": body,
-                }
+        session = _get_http_session()
+        async with session.request(method, url, **request_kwargs) as resp:
+            ms = round((time.perf_counter() - started) * 1000)
+            raw_text = await resp.text()
+            try:
+                body: Any = json.loads(raw_text)
+            except Exception:  # noqa: BLE001
+                body = raw_text[:2000]
+            ok = 200 <= resp.status < 300
+            return {
+                "success": ok,
+                "status_code": resp.status,
+                "latency_ms": ms,
+                "response": body,
+            }
     except Exception as error:  # noqa: BLE001
         ms = round((time.perf_counter() - started) * 1000)
         return {

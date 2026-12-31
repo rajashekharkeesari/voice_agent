@@ -247,8 +247,28 @@ def _knowledge_block() -> str:
     return format_knowledge_block(profile["id"])
 
 
+def _is_non_hospital_profile() -> bool:
+    from backend.services.knowledge_service import get_active_agent
+
+    profile = get_active_agent()
+    if not profile:
+        return False
+    btype = str(profile.get("business_type") or "hospital").strip().lower()
+    return btype not in ("", "hospital", "clinic")
+
+
 def _compose(role: str, *blocks: str, call_state, language: str, directory: str) -> str:
     """Static text first (cacheable), then the directory, knowledge base, language and live context."""
+    if _is_non_hospital_profile():
+        parts = (
+            _persona_block(),
+            _VOICE_RULES,
+            "\nAnswer using the Knowledge base and any available tools. Keep replies accurate, natural, and concise. Only claim an action succeeded after its tool returned success.\n",
+            _knowledge_block(),
+            _language_block(language),
+            _context_block(call_state),
+        )
+        return "".join(parts).strip() + "\n"
     parts = (
         _persona_block(),
         role,

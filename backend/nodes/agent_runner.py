@@ -287,17 +287,35 @@ def _get_handoff_tool():
     return _builtin_handoff_tool
 
 
+_HOSPITAL_BUSINESS_TYPES = frozenset({"", "hospital", "clinic"})
+
+
+def _is_hospital_agent(active: dict | None) -> bool:
+    if not active:
+        return True
+    return str(active.get("business_type") or "hospital").strip().lower() in _HOSPITAL_BUSINESS_TYPES
+
+
 async def _load_tools() -> list:
-    """Built-in MCP tools + autonomous escalate_to_human + active agent's custom HTTP tools."""
+    """Built-in MCP tools (hospital/clinic only) + escalate_to_human + active agent's custom HTTP tools."""
     global _tools_cache, _custom_tools_cache_key, _custom_tools_cache
-    if not _tools_cache:
+    active = None
+    try:
+        from backend.services.knowledge_service import get_active_agent
+
+        active = get_active_agent()
+    except Exception as error:  # noqa: BLE001
+        logger.debug("Could not read active agent profile ({}); defaulting to hospital mode.", error)
+
+    is_hospital = _is_hospital_agent(active)
+    if is_hospital and not _tools_cache:
         try:
             _tools_cache = await get_mcp_tools()
         except Exception as error:  # noqa: BLE001
             logger.warning("Could not load MCP tools ({}); continuing without them.", error)
 
-    base_tools = list(_tools_cache)
-    if base_tools and all(hasattr(t, "name") for t in base_tools):
+    base_tools = list(_tools_cache) if is_hospital else []
+    if (is_hospital and base_tools and all(hasattr(t, "name") for t in base_tools)) or not is_hospital:
         handoff = _get_handoff_tool()
         if handoff.name not in {t.name for t in base_tools}:
             base_tools.append(handoff)
@@ -308,9 +326,7 @@ async def _load_tools() -> list:
             build_langchain_custom_tools,
             get_custom_tools_version,
         )
-        from backend.services.knowledge_service import get_active_agent
 
-        active = get_active_agent()
         agent_id = active["id"] if active else None
         cache_key = (agent_id, get_custom_tools_version())
         if _custom_tools_cache_key != cache_key:
@@ -518,8 +534,9 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     tools = await _load_tools()
     decision = current_decision.get()
     if tool_names is not None:
-        # Only the tools this node needs: every tool description is sent with every request.
-        tools = [tool for tool in tools if tool.name in tool_names]
+        # Only the tools this node needs, while always keeping custom HTTP tools and handoff.
+        always_keep = {getattr(t, "name", None) for t in _custom_tools_cache} | {"escalate_to_human"}
+        tools = [tool for tool in tools if tool.name in tool_names or tool.name in always_keep]
     if decision is not None and not get_prompt_cache():
         from backend.nodes.decision import tools_for_route
 
