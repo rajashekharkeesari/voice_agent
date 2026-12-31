@@ -1320,17 +1320,28 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                 except Exception as error:  # noqa: BLE001
                     logger.warning("Could not seed returning caller state ({}).", error)
 
-    @transport.event_handler("on_client_disconnected")
-    async def on_client_disconnected(transport, client):
-        logger.info("Client disconnected")
+    finalized = {"done": False}
+
+    async def _finalize_call():
+        if finalized["done"]:
+            return
+        finalized["done"] = True
         for task in cost_updates:
             task.cancel()
         log_session_cost(session.summary())
         await session.end()
         await graph.save_record(caller["id"])  # the record of the call goes to the database once
+
+    @transport.event_handler("on_client_disconnected")
+    async def on_client_disconnected(transport, client):
+        logger.info("Client disconnected")
+        await _finalize_call()
         await runner.cancel()
 
-    await runner.run()
+    try:
+        await runner.run()
+    finally:
+        await _finalize_call()
 
 
 async def bot(runner_args: RunnerArguments):
