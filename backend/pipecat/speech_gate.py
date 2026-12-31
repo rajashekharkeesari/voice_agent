@@ -234,14 +234,42 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
                 self.seconds_sent += audio_seconds(chunk)
                 await super().process_audio_frame(chunk, direction)
 
+    # Pass Deepgram nova-3 keyterm hints for hospital, doctor, and department accuracy when supported.
+    keyterms = []
+    try:
+        from backend.agents.directory import doctor_names
+
+        hospital = os.getenv("HOSPITAL_NAME", "").strip()
+        if hospital:
+            keyterms.append(hospital)
+        keyterms.extend(
+            ["Cardiology", "Dermatology", "ENT", "General Medicine", "Orthopedics", "Pediatrics", "appointment"]
+        )
+        for name in doctor_names()[:20]:
+            clean = name.replace("Dr. ", "").replace("Dr.", "").strip()
+            if clean:
+                keyterms.append(clean)
+    except Exception:  # noqa: BLE001 - hints are best-effort
+        keyterms = []
+
+    settings_kwargs = dict(
+        model=model,
+        language=language,
+        smart_format=True,
+        interim_results=True,
+        endpointing=endpointing_ms,
+    )
+    if keyterms and "nova-3" in (model or ""):
+        settings_kwargs["keyterm"] = keyterms
+
+    try:
+        stt_settings = DeepgramSTTService.Settings(**settings_kwargs)
+    except TypeError:
+        settings_kwargs.pop("keyterm", None)
+        stt_settings = DeepgramSTTService.Settings(**settings_kwargs)
+
     return TrackedDeepgramSTTService(
         api_key=api_key,
         ttfs_p99_latency=0.8,
-        settings=DeepgramSTTService.Settings(
-            model=model,
-            language=language,
-            smart_format=True,
-            interim_results=True,
-            endpointing=endpointing_ms,
-        ),
+        settings=stt_settings,
     )

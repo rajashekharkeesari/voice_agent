@@ -42,13 +42,24 @@ def doctor_name(doctor_id) -> str:
 
 
 def _hours_text(rows) -> str:
-    parts = []
+    """Collapse consecutive days with identical hours: 'Mon-Sat 09:00-20:00, Sun closed'."""
+    entries = []
     for row in rows:
-        if row.is_open:
-            parts.append(f"{row.day_of_week[:3]} {row.opening_time:%H:%M}-{row.closing_time:%H:%M}")
+        label = f"{row.opening_time:%H:%M}-{row.closing_time:%H:%M}" if row.is_open else "closed"
+        entries.append((row.day_of_week[:3], label))
+    if not entries:
+        return ""
+    groups = []
+    start_day, prev_day, cur_label = entries[0][0], entries[0][0], entries[0][1]
+    for day, label in entries[1:]:
+        if label == cur_label:
+            prev_day = day
         else:
-            parts.append(f"{row.day_of_week[:3]} closed")
-    return ", ".join(parts)
+            groups.append(f"{start_day}-{prev_day} {cur_label}" if start_day != prev_day else f"{start_day} {cur_label}")
+            start_day = prev_day = day
+            cur_label = label
+    groups.append(f"{start_day}-{prev_day} {cur_label}" if start_day != prev_day else f"{start_day} {cur_label}")
+    return ", ".join(groups)
 
 
 def _read_directory() -> str:

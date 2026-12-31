@@ -178,3 +178,35 @@ def register_appointment_tools(mcp):
                 "success": True,
                 "appointment": info,
             }
+
+    @mcp.tool()
+    def cancel_all_appointments(patient_id: int):
+        """Cancel ALL upcoming scheduled appointments for a patient in one call.
+        Use only after the caller explicitly confirms cancelling all appointments."""
+        from backend.models.appointments import Appointment
+
+        today = hospital_today()
+        with get_session() as db:
+            service = AppointmentService(db)
+            upcoming = (
+                db.query(Appointment)
+                .filter(
+                    Appointment.patient_id == patient_id,
+                    Appointment.status == "Scheduled",
+                    Appointment.appointment_date >= datetime.combine(today, datetime.min.time()),
+                )
+                .all()
+            )
+            if not upcoming:
+                return {"success": False, "message": "No upcoming scheduled appointments found.", "cancelled_count": 0}
+            ids = [a.id for a in upcoming]
+            cancelled_ids = []
+            for appt_id in ids:
+                res = service.cancel_appointment(appt_id)
+                if res is not None:
+                    cancelled_ids.append(appt_id)
+            return {
+                "success": bool(cancelled_ids),
+                "cancelled_count": len(cancelled_ids),
+                "cancelled_ids": cancelled_ids,
+            }
