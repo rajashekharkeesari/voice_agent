@@ -187,7 +187,9 @@ def _language_block(language: str) -> str:
 ## Reply language
 The caller's latest sentence was in {name}. Write your whole reply in {how_to_write}
 (the voice speaks the script you write; patient, doctor and hospital names stay
-exactly as written in the record and the directory). If the caller switches language later, switch with them.
+exactly as written in the record and the directory). Do NOT switch languages just
+because a patient or doctor name appears in another script. If the caller switches
+language later, switch with them.
 """
 
 
