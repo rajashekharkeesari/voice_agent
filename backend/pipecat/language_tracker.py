@@ -24,6 +24,9 @@ SHORT_ANSWER_MAX_WORDS = 2
 # answer switches the language only if it has one of these. English is not
 # listed: callers mix "yes" and "okay" into Hindi and Telugu all the time.
 LANGUAGE_WORDS = {
+    "en-IN": {
+        "hello", "hi", "hey", "thanks", "thank", "please", "sorry", "bye", "goodbye", "english",
+    },
     "hi-IN": {
         "हाँ", "हां", "जी", "हाँजी", "नहीं", "नही", "ना", "नमस्ते", "नमस्कार", "धन्यवाद", "शुक्रिया",
         "ठीक", "अच्छा", "क्या", "कब", "कहाँ", "कैसे", "बताइए", "बोलिए", "मुझे", "मेरा", "चाहिए",
@@ -159,7 +162,7 @@ class LanguageTracker(FrameProcessor):
                 self._call_language._streak = 2
             elif self._lock_enabled and self._call_language.locked:
                 pass
-            else:
+            elif self._lock_enabled:
                 next_code = reply_language(
                     detected=detected,
                     current=self._call_language.code,
@@ -167,13 +170,19 @@ class LanguageTracker(FrameProcessor):
                     caller_text=text,
                 )
                 self._call_language.code = next_code
-                if self._lock_enabled:
-                    if next_code == self._call_language._last_detected and len(_words(text)) >= 3:
-                        self._call_language._streak += 1
-                        if self._call_language._streak >= 2:
-                            self._call_language.locked = True
-                    else:
-                        self._call_language._last_detected = next_code
-                        self._call_language._streak = 1
+                if next_code == self._call_language._last_detected and len(_words(text)) >= 3:
+                    self._call_language._streak += 1
+                    if self._call_language._streak >= 2:
+                        self._call_language.locked = True
+                else:
+                    self._call_language._last_detected = next_code
+                    self._call_language._streak = 1
+            else:
+                self._call_language.code = reply_language(
+                    detected=detected,
+                    current=self._call_language.code,
+                    last_bot_reply="",
+                    caller_text=text,
+                )
 
         await self.push_frame(frame, direction)

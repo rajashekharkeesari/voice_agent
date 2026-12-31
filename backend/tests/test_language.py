@@ -86,6 +86,19 @@ def test_tracker_remembers_the_language_of_each_sentence():
     assert call_language.code == "en-IN"
 
 
+def test_tracker_keeps_english_on_telugu_tagged_name():
+    call_language = CallLanguage("en-IN")
+    tracker = LanguageTracker(call_language)
+
+    async def _ignore_push(frame, direction=FrameDirection.DOWNSTREAM):
+        return None
+
+    tracker.push_frame = _ignore_push
+    frame = TranscriptionFrame(text="Rajasekhar", user_id="u", timestamp="now", language=Language.TE_IN)
+    asyncio.run(tracker.process_frame(frame, FrameDirection.DOWNSTREAM))
+    assert call_language.code == "en-IN"
+
+
 # ---------------------------------------------------------------------------
 # Graph: the model is told the language of the latest sentence
 # ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ from backend.agents.prompts import build_appointment_prompt, build_supervisor_pr
 def test_prompts_ask_for_short_replies(build):
     prompt = build("t1")
     assert "Keep every reply SHORT" in prompt
-    assert "never more than 160" in prompt
+    assert "never more than 120" in prompt
     assert "Never list more than three things" in prompt
 
 

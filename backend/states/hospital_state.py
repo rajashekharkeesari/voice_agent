@@ -65,3 +65,7 @@ class HospitalState(BaseModel):
     # "booked: Dr. Priya Nair on 2026-12-24 09:00 (appointment_id 17)"
     booking_status: str = ""
     confirmed: str = ""  # "yes" once an appointment tool went through
+
+    # Explicit expected answer type for dynamic endpointing (no LLM call needed):
+    # "confirm" | "phone" | "name" | "doctor" | "department" | "time" | "date" | "open_ended" | ""
+    expected_answer_type: str = ""

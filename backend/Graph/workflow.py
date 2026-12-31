@@ -23,7 +23,7 @@ from loguru import logger
 from backend.nodes import filler
 from backend.nodes.call_details import save_record
 from backend.nodes.confirmation import is_yes
-from backend.nodes.agent_runner import current_decision, token_sink
+from backend.nodes.agent_runner import current_decision, is_mutating_active, token_sink
 from backend.nodes.decision import classify_turn, fast_path_decision, filler_kind_for_route
 from backend.nodes.appointment_node import appointment_node
 from backend.nodes.conditional_node import supervisor_to_appointment_condition
@@ -147,6 +147,15 @@ class VoiceGraph(Runnable):
         record = self.session.new_turn(user_text, language) if self.session else None
         self.busy = True
         unfinished = self._unfinished if self._unfinished and not self._unfinished.done() else None
+        tid = _thread_id(config)
+        # Step 3: When CANCEL_INTERRUPTED_TURNS=on, cancel obsolete LLM generation immediately
+        # when no mutating tool is running so the next turn never waits behind an old reply.
+        cancel_interrupted = os.getenv("CANCEL_INTERRUPTED_TURNS", "off").strip().lower() in ("on", "1", "true", "yes")
+        if cancel_interrupted and unfinished is not None and not is_mutating_active(tid):
+            unfinished.cancel()
+            unfinished = None
+            if record is not None:
+                record.prev_turn_wait_ms = 0
 
         lines = asyncio.Queue()
         speaker, token = filler.start_turn(lambda text: lines.put_nowait(("filler", text)))
@@ -154,12 +163,17 @@ class VoiceGraph(Runnable):
         if self.on_farewell and filler.is_farewell(user_text):
             self.on_farewell()
 
-        # Instant 0 ms / ₹0 LLM reply for empty STT transcripts (even right after an interrupted turn)
-        # and pure social turns (bye, thanks, greetings, wishes, bare ok). Uses cached PCM audio.
+        # Instant 0 ms / ₹0 LLM reply for empty STT transcripts (even right after an interrupted turn),
+        # farewells, and (when INSTANT_SOCIAL_REPLIES=on) pure greetings/thanks/bare ok.
         instant = ""
         if not (user_text or "").strip():
             instant = filler.repeat_reply(language)
-        elif unfinished is None:
+        elif unfinished is None and filler.is_farewell(user_text):
+            instant = filler.instant_social_reply(user_text, language, self._last_reply)
+        elif (
+            unfinished is None
+            and os.getenv("INSTANT_SOCIAL_REPLIES", "off").strip().lower() in ("on", "1", "true", "yes")
+        ):
             instant = filler.instant_social_reply(user_text, language, self._last_reply)
         if instant:
             filler.end_turn(token)
@@ -176,17 +190,22 @@ class VoiceGraph(Runnable):
             return
         # Compute the 0 ms fast-path decision synchronously so run_turn() immediately gets
         # tool pruning, confirmation guard, and model tiering. For ambiguous turns, run the
-        # unified decision model in parallel for filler control and fuzzy farewell detection.
+        # unified decision model only when DECISION_MODEL=on explicitly (avoids wasted
+        # extra LLM calls that never reach run_turn()).
         early_decision = None
         fast = fast_path_decision(user_text, self._last_reply) if unfinished is None else None
         decision_box = {"value": fast}
+        decision_opt_in = os.getenv("DECISION_MODEL", "off").strip().lower() in ("on", "1", "true", "yes")
         if unfinished is None and not skip_filler:
             early = await self._early_line(user_text, language, config)
             if early:
                 speaker.say(early)
-            elif fast is None:
+            elif fast is None and decision_opt_in:
                 async def _run_decision():
-                    d = await classify_turn(user_text, self._last_reply)
+                    try:
+                        d = await asyncio.wait_for(classify_turn(user_text, self._last_reply), timeout=0.35)
+                    except asyncio.TimeoutError:
+                        return
                     decision_box["value"] = d
                     logger.debug(
                         "Decision ({}, {} ms): route={} confirm={} farewell={} escalate={} tier={}",

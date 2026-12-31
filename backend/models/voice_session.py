@@ -62,6 +62,9 @@ class SessionTurn(Base):
     stt_ms = Column(Integer)
     turn_wait_ms = Column(Integer)
     prev_turn_wait_ms = Column(Integer)  # time spent waiting behind a previous interrupted turn
+    classifier_ms = Column(Integer)  # decision classifier latency (nullable)
+    classifier_tokens = Column(Integer)  # decision classifier tokens (nullable)
+    fallback_reason = Column(String)  # timeout | 429 | connection | bad_response | ""
     first_response_ms = Column(Integer, default=0)  # agent start -> first words to the voice
     total_ms = Column(Integer, default=0)  # agent start -> full answer
     llm_ms = Column(Integer, default=0)  # time spent waiting for the model

@@ -143,6 +143,9 @@ class TurnRecord:
         self.total_ms = 0
         self.llm_ms = 0
         self.prev_turn_wait_ms = None  # time spent waiting behind an interrupted previous turn
+        self.classifier_ms = None
+        self.classifier_tokens = None
+        self.fallback_reason = ""
         self.llm_ttft_ms = None  # time to first token of the first model request
         self.llm = {}  # model -> {"requests", "input_tokens", "output_tokens"}
         self.tools = []  # [{"name", "ms", "ok", "arguments"}]
@@ -173,8 +176,12 @@ class TurnRecord:
         """Milliseconds for each step (None when a step was not measured)."""
         tools_ms = sum(tool["ms"] for tool in self.tools)
         if self.kind == "greeting":
-            not_measured = ("end_to_end_ms", "speech_start_to_audio_ms", "stt_ms", "turn_wait_ms", "prev_turn_wait_ms", "llm_ttft_ms", "tts_ms")
+            not_measured = (
+                "end_to_end_ms", "speech_start_to_audio_ms", "stt_ms", "turn_wait_ms",
+                "prev_turn_wait_ms", "classifier_ms", "classifier_tokens", "llm_ttft_ms", "tts_ms",
+            )
             return {name: None for name in not_measured} | {
+                "fallback_reason": None,
                 "first_response_ms": 0, "total_ms": 0, "llm_ms": 0, "tools_ms": 0,
             }
         return {
@@ -184,6 +191,9 @@ class TurnRecord:
             "stt_ms": _ms_between(self.speech_end_at, self.transcript_at),
             "turn_wait_ms": _ms_between(self.transcript_at, self.started),
             "prev_turn_wait_ms": self.prev_turn_wait_ms,
+            "classifier_ms": self.classifier_ms,
+            "classifier_tokens": self.classifier_tokens,
+            "fallback_reason": self.fallback_reason or None,
             "first_response_ms": _ms_between(self.started, self.first_text_at) or 0,
             "total_ms": self.total_ms,
             "llm_ms": self.llm_ms,

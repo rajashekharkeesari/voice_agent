@@ -2,6 +2,7 @@
 
 import asyncio
 from contextvars import ContextVar
+import os
 import re
 import time
 from datetime import date
@@ -44,6 +45,12 @@ from backend.pipecat.session_cost import llm_callbacks, record_tool
 token_sink: ContextVar[Callable[[str], None] | None] = ContextVar("token_sink", default=None)
 # Optional TurnDecision computed in parallel by VoiceGraph for tool pruning, tiering & confirm guard.
 current_decision: ContextVar[object | None] = ContextVar("current_decision", default=None)
+# Tracks whether a mutating DB tool (book/reschedule/cancel) is actively executing per thread_id.
+_mutating_threads: set[str] = set()
+
+
+def is_mutating_active(thread_id: str) -> bool:
+    return thread_id in _mutating_threads
 
 # How many past messages (user + assistant) the model sees on each turn.
 # Structured call facts are already injected in the live prompt, so 6 (3 turns) keeps
@@ -270,9 +277,10 @@ async def _load_tools() -> list:
             logger.warning("Could not load MCP tools ({}); continuing without them.", error)
 
     base_tools = list(_tools_cache)
-    handoff = _get_handoff_tool()
-    if handoff.name not in {getattr(t, "name", None) for t in base_tools}:
-        base_tools.append(handoff)
+    if base_tools and all(hasattr(t, "name") for t in base_tools):
+        handoff = _get_handoff_tool()
+        if handoff.name not in {t.name for t in base_tools}:
+            base_tools.append(handoff)
 
     # Merge user-defined custom HTTP tools for the active agent (skip name collisions).
     try:
@@ -397,6 +405,9 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
             return repeated
         say_for_tool(tool.name, language, arguments)
         started = time.perf_counter()
+        is_mutating = tool.name in ACTION_TOOLS
+        if is_mutating:
+            _mutating_threads.add(thread_id)
         try:
             result = await tool.ainvoke(arguments)
         except Exception as error:  # noqa: BLE001 - e.g. the MCP server is down
@@ -404,6 +415,9 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
             record_tool(tool.name, _ms_since(started), ok=False, arguments=arguments)
             # Tell the model, so it can explain to the caller instead of failing the turn.
             return {"success": False, "message": "The hospital system is not reachable right now."}
+        finally:
+            if is_mutating:
+                _mutating_threads.discard(thread_id)
         record_tool(tool.name, _ms_since(started), ok=_tool_succeeded(result), arguments=arguments)
         if confirmations is not None and tool.name in ACTION_TOOLS:
             confirmations.action_executed = True  # so "your appointment is booked" may now be said
@@ -491,8 +505,9 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     sink = token_sink.get()
 
     tier = getattr(decision, "complexity", "complex") if decision is not None else "complex"
+    use_simple_tier = tier == "simple" and bool(os.getenv("LLM_SIMPLE_MODEL", "").strip())
     if not tools:
-        model = get_agent_model(tier=tier)
+        model = get_agent_model(tier=tier) if use_simple_tier else get_agent_model()
         if sink is None:
             response = await model.ainvoke(messages, config={"callbacks": llm_callbacks()})
             return clean_reply(message_text(response.content), [])
@@ -504,7 +519,11 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     # The Gemini prefix cache holds the fixed part and the tools (None: not ready or not available).
     cache = get_prompt_cache()
     cache_name = cache.name_for(",".join(tool.name for tool in tools), fixed, tools) if cache else None
-    model = get_agent_model(cached_content=cache_name, tier=tier)
+    model = (
+        get_agent_model(cached_content=cache_name, tier=tier)
+        if use_simple_tier
+        else get_agent_model(cached_content=cache_name)
+    )
 
     # What the caller just said and what the bot asked before: the tools that
     # need a "yes" check it (see confirmation.py).

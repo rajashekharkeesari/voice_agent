@@ -29,21 +29,58 @@ _PHONE_ASK_WORDS = (
     "phone", "mobile", "number", "10-digit", "ten-digit", "digit",
     "फ़ोन", "फोन", "मोबाइल", "नंबर", "ఫోన్", "మొబైల్", "నంబర్",
 )
+_NAME_ASK_WORDS = ("full name", "your name", "आपका नाम", "పేరు")
+_DOCTOR_ASK_WORDS = ("which doctor", "doctor would you like", "कौन से डॉक्टर", "ఏ డాక్టర్")
+_DEPT_ASK_WORDS = ("which department", "department", "विभाग", "విభాగం")
+_TIME_ASK_WORDS = ("which time", "what time", "time suits", "कौन सा समय", "ఏ సమయం")
+_DATE_ASK_WORDS = ("which date", "what date", "what day", "which day", "किस दिन", "ఏ తేదీ")
 _CONFIRM_ASK_WORDS = (
     "is that right", "is that correct", "shall i", "should i", "confirm",
-    "would you like", "which department", "which doctor", "which time",
-    "సరి", "చేయమంటారా", "అవునా", "क्या मैं", "सही है",
+    "would you like", "సరి", "చేయమంటారా", "అవునా", "क्या मैं", "सही है",
 )
 
+# Configurable silence windows (ms) by expected answer type (used by pipeline & benchmarks).
+import os
 
-def expected_answer_type(last_bot_reply: str) -> str:
-    """Infer what the bot just asked for without an LLM call:
-    'phone' | 'confirm' | 'normal'."""
+ENDPOINT_SILENCE_MS = {
+    "confirm": int(os.getenv("ENDPOINT_CONFIRM_MS", "300")),
+    "doctor": int(os.getenv("ENDPOINT_CHOICE_MS", "380")),
+    "department": int(os.getenv("ENDPOINT_CHOICE_MS", "380")),
+    "time": int(os.getenv("ENDPOINT_CHOICE_MS", "380")),
+    "date": int(os.getenv("ENDPOINT_CHOICE_MS", "450")),
+    "normal": int(os.getenv("ENDPOINT_NORMAL_MS", "550")),
+    "name": int(os.getenv("ENDPOINT_NAME_MS", "850")),
+    "open_ended": int(os.getenv("ENDPOINT_OPEN_MS", "850")),
+    "phone": int(os.getenv("ENDPOINT_PHONE_MS", "1200")),
+}
+
+
+def endpoint_silence_ms(expected_type: str) -> int:
+    return ENDPOINT_SILENCE_MS.get(expected_type, ENDPOINT_SILENCE_MS["normal"])
+
+
+def expected_answer_type(last_bot_reply: str, explicit_state_type: str = "") -> str:
+    """Use explicit call-state expected_answer_type first; fall back to lightweight keyword check.
+
+    Returns one of: confirm | phone | name | doctor | department | time | date | open_ended | normal.
+    """
+    if explicit_state_type in ENDPOINT_SILENCE_MS:
+        return explicit_state_type
     lowered = (last_bot_reply or "").lower()
     if any(w in lowered for w in _PHONE_ASK_WORDS):
         return "phone"
     if any(w in lowered for w in _CONFIRM_ASK_WORDS):
         return "confirm"
+    if any(w in lowered for w in _DOCTOR_ASK_WORDS):
+        return "doctor"
+    if any(w in lowered for w in _DEPT_ASK_WORDS):
+        return "department"
+    if any(w in lowered for w in _TIME_ASK_WORDS):
+        return "time"
+    if any(w in lowered for w in _DATE_ASK_WORDS):
+        return "date"
+    if any(w in lowered for w in _NAME_ASK_WORDS):
+        return "name"
     return "normal"
 
 
@@ -57,7 +94,7 @@ def is_short_answer(text: str, expected_type: str = "normal") -> bool:
     """
     raw = (text or "").strip()
     if not raw:
-        return True
+        return False
     if expected_type == "phone":
         digits = spoken_digits(raw)
         if 1 <= len(digits) < 10:
@@ -68,7 +105,7 @@ def is_short_answer(text: str, expected_type: str = "normal") -> bool:
     words = [word for word in words if word]
     if not words or words[-1] in DANGLING_WORDS:
         return False
-    if expected_type == "confirm" and len(words) <= 4:
+    if expected_type in ("confirm", "doctor", "department", "time") and len(words) <= 4:
         return True
     if len(words) <= SHORT_ANSWER_MAX_WORDS:
         return True
@@ -99,12 +136,13 @@ class ShortAnswerTurnStop(TurnAnalyzerUserTurnStopStrategy):
     async def _end_short_answer(self):
         last_reply = self._get_last_bot_reply() if self._get_last_bot_reply else ""
         expected = expected_answer_type(last_reply)
+        text_ready = not (self._text or "").strip() or is_short_answer(self._text, expected_type=expected)
         if (
             self._vad_stopped
             and not self._vad_user_speaking
             and not self._turn_complete
             and self._transcript_finalized
-            and is_short_answer(self._text, expected_type=expected)
+            and text_ready
         ):
             self._turn_complete = True  # Smart Turn said "unfinished"; the words say otherwise
             await self._maybe_trigger_user_turn_stopped()
