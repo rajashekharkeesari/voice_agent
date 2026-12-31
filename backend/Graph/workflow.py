@@ -268,6 +268,11 @@ class VoiceGraph(Runnable):
                 if record:
                     self.session.first_text_sent(record)
                 if kind == "filler":
+                    delay_ms = int(os.getenv("FILLER_DELAY_MS", "0"))
+                    if delay_ms > 0:
+                        await asyncio.sleep(delay_ms / 1000.0)
+                        if not lines.empty() or turn.done():
+                            continue  # real answer already arrived: skip awkward filler
                     if self.speak:
                         await self.speak(text)  # spoken right away
                     else:

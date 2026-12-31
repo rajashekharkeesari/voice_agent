@@ -137,14 +137,17 @@ def clean_reply(text: str, tool_names) -> str:
 # The end of a sentence: . ! ? or the Hindi danda, followed by a space.
 # Not after titles like "Dr." ("Dr. Mehta" is one sentence).
 SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)[.!?।](?=\s)")
+# Clause boundary for long first sentences so TTS starts earlier without waiting for the full stop.
+CLAUSE_END = re.compile(r"[,;:](?=\s)")
+CLAUSE_FLUSH_MIN_CHARS = int(os.getenv("CLAUSE_FLUSH_MIN_CHARS", "45"))
 
 
 class SentenceStreamer:
     """Collects the streamed reply and passes it on one sentence at a time.
 
-    Text to speech starts as soon as the first sentence is complete. Each
-    sentence is cleaned first (clean_reply), so a tool name the model wrote
-    into its text is never spoken.
+    Text to speech starts as soon as the first sentence (or a long first clause
+    when CLAUSE_FLUSH_MIN_CHARS > 0) is complete. Each chunk is cleaned first
+    (clean_reply), so a tool name or raw JSON is never spoken.
     """
 
     def __init__(self, send, tool_names, hold=None):
@@ -162,10 +165,22 @@ class SentenceStreamer:
         self._buffer += text or ""
         while True:
             end = SENTENCE_END.search(self._buffer)
-            if end is None:
-                return
-            sentence, self._buffer = self._buffer[: end.end()], self._buffer[end.end():]
-            self._pass_on(sentence)
+            if end is not None:
+                sentence, self._buffer = self._buffer[: end.end()], self._buffer[end.end():]
+                self._pass_on(sentence)
+                continue
+            # Flush a long first sentence on a clause break so TTS starts sooner (~100-200 ms gain).
+            if (
+                CLAUSE_FLUSH_MIN_CHARS > 0
+                and not self.sentences
+                and len(self._buffer) >= CLAUSE_FLUSH_MIN_CHARS
+            ):
+                clause = CLAUSE_END.search(self._buffer, CLAUSE_FLUSH_MIN_CHARS)
+                if clause is not None:
+                    chunk, self._buffer = self._buffer[: clause.end()], self._buffer[clause.end():]
+                    self._pass_on(chunk)
+                    continue
+            return
 
     def finish(self) -> str:
         """Pass on what is left (the last sentence may have no full stop) and return the reply."""
