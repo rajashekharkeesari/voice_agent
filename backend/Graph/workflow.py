@@ -163,10 +163,11 @@ class VoiceGraph(Runnable):
         if self.on_farewell and filler.is_farewell(user_text):
             self.on_farewell()
 
-        # Instant 0 ms / ₹0 LLM reply for empty STT transcripts (even right after an interrupted turn),
-        # farewells, and (when INSTANT_SOCIAL_REPLIES=on) pure greetings/thanks/bare ok.
+        # Instant 0 ms / ₹0 LLM reply for empty/unrecognized STT transcripts (even after an
+        # interrupted turn) and pure social turns. Uses cached PCM audio when available.
         instant = ""
-        if not (user_text or "").strip():
+        stripped = (user_text or "").strip()
+        if not stripped or stripped.startswith("The user may have said something"):
             instant = filler.repeat_reply(language)
         elif unfinished is None and filler.is_farewell(user_text):
             instant = filler.instant_social_reply(user_text, language, self._last_reply)
