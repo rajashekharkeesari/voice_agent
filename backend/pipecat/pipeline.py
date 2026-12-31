@@ -1209,6 +1209,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                             params=SmartTurnParams(stop_secs=SMART_TURN_STOP_SECS)
                         ),
                         get_last_bot_reply=lambda: graph._last_reply,
+                        get_expected_type=lambda: graph._expected_type,
                     )
                 ],
             ),

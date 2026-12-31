@@ -106,6 +106,7 @@ class VoiceGraph(Runnable):
         # name?" must not switch the language (see reply_language).
         self._language = None
         self._last_reply = ""
+        self._expected_type = ""
         # A turn the caller talked over. It is not cancelled: it finishes in the background, so
         # what the caller said, the reply and what the tools learned (a booking, the patient)
         # reach the history and the call state. The next turn waits for it. Cancelling it lost
@@ -133,6 +134,9 @@ class VoiceGraph(Runnable):
             config={"configurable": {"thread_id": _thread_id(config)}},
         )
         self._language, self._last_reply = language, result["output"]
+        from backend.pipecat.turn_end import expected_answer_type as _infer_expected_type
+
+        self._expected_type = _infer_expected_type(self._last_reply)
         return result["output"]
 
     async def astream(self, input: Any, config=None, **kwargs) -> AsyncIterator[str]:

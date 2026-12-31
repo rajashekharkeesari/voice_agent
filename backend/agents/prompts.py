@@ -33,6 +33,7 @@ APPOINTMENT_TOOLS = (
     "book_appointment",
     "reschedule_appointment",
     "cancel_appointment",
+    "cancel_all_appointments",
 )
 
 # Call-state fields shown to the model, with readable labels.
@@ -122,7 +123,7 @@ _APPOINTMENT_FLOWS = """
   doctor_id, appointment_date="YYYY-MM-DD", slot_id).
 - reschedule: identify -> pick upcoming appointment -> new date -> list_available_slots -> pick time -> confirm -> reschedule_appointment(appointment_id, new_slot_id,
   new_appointment_date="YYYY-MM-DD").
-- cancel: identify -> pick upcoming appointment -> confirm -> cancel_appointment(appointment_id).
+- cancel: identify -> pick upcoming appointment -> confirm -> cancel_appointment(appointment_id). To cancel ALL upcoming appointments after confirmation, call cancel_all_appointments(patient_id).
 - Copy slot_id from "free times just offered" and appointment_id from "upcoming appointments". Never guess IDs.
 - Confirm only right before the final step: read back doctor, day, and time in one sentence and ask "Shall I book it?" (or "...move it?" / "...cancel it?"). A time they pick is not a yes. Never ask for confirmation
   before looking up a patient, appointments or free times. Call the tool immediately once the caller agrees in any language.

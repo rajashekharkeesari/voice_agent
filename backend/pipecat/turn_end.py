@@ -121,9 +121,10 @@ class ShortAnswerTurnStop(TurnAnalyzerUserTurnStopStrategy):
     _turn_complete, _transcript_finalized and _text, all set by the parent class.
     """
 
-    def __init__(self, *args, get_last_bot_reply=None, **kwargs):
+    def __init__(self, *args, get_last_bot_reply=None, get_expected_type=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._get_last_bot_reply = get_last_bot_reply
+        self._get_expected_type = get_expected_type
 
     async def _handle_transcription(self, frame):
         await super()._handle_transcription(frame)
@@ -135,7 +136,8 @@ class ShortAnswerTurnStop(TurnAnalyzerUserTurnStopStrategy):
 
     async def _end_short_answer(self):
         last_reply = self._get_last_bot_reply() if self._get_last_bot_reply else ""
-        expected = expected_answer_type(last_reply)
+        explicit_type = self._get_expected_type() if self._get_expected_type else ""
+        expected = expected_answer_type(last_reply, explicit_state_type=explicit_type)
         text_ready = not (self._text or "").strip() or is_short_answer(self._text, expected_type=expected)
         if (
             self._vad_stopped

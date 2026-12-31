@@ -21,7 +21,7 @@ from backend.services.name_match import skeleton
 from backend.services.phone_number import is_valid_phone, normalize_phone
 
 PHONE_TOOLS = ("identify_patient", "find_patient_by_phone", "register_patient")
-ACTION_TOOLS = ("book_appointment", "reschedule_appointment", "cancel_appointment")
+ACTION_TOOLS = ("book_appointment", "reschedule_appointment", "cancel_appointment", "cancel_all_appointments")
 
 # English, Hindi and Telugu, written the way speech-to-text writes them.
 # Only words that mean "yes" by themselves. Words that also appear in ordinary

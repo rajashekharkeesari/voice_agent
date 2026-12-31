@@ -46,7 +46,7 @@ ROUTE_TOOLS: dict[str, tuple[str, ...]] = {
     "slots": ("list_available_slots", "list_available_doctors"),
     "book": ("book_appointment", "list_available_slots"),
     "reschedule": ("reschedule_appointment", "list_available_slots"),
-    "cancel": ("cancel_appointment",),
+    "cancel": ("cancel_appointment", "cancel_all_appointments"),
     "callback": ("request_callback",),
     "escalate": ("escalate_to_human", "request_callback"),
 }

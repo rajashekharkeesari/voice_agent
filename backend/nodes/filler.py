@@ -79,9 +79,9 @@ LINES = {
 }
 
 # Said when the bot has said nothing THINKING_SECONDS after the caller's sentence reached it.
-# Default 1.5 s avoids interrupting fast replies with an unnecessary TTS line.
+# Default 2.0 s avoids awkward double utterances when replies arrive near 1.5 s.
 # THINKING_LINE_SECONDS=0 turns it off.
-THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "1.5"))
+THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "2.0"))
 THINKING_LINES = {
     "en-IN": ["One moment.", "Just a second.", "Sure, one moment.", "Let me check."],
     "hi-IN": ["एक पल।", "एक सेकंड।", "जी, देख रही हूँ।"],
