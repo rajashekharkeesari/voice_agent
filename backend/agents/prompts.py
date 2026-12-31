@@ -102,8 +102,8 @@ _IDENTIFY = """
   patient's name. Pass names to tools in English letters.
 - identify_patient(phone_number, name):
   * found=True: thank them by full name from the record.
-  * "no_phone_match": offer registration; only after yes, ask age then register_patient(name, age, phone_number).
-  * "name_mismatch": say the name doesn't match and ask them to check the number.
+  * "no_phone_match": ask "I couldn't find a record with that number. Are you a new patient — would you like to register?". Only after yes (or if the caller already asked to register), ask for their age if missing, then call register_patient(name, age, phone_number) and welcome them by name.
+  * "name_mismatch": say the name doesn't match and ask them to check the number (or if they are a new patient, offer registration).
 """
 
 _SLOTS = """
