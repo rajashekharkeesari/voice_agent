@@ -2,6 +2,7 @@
 
 import asyncio
 from contextvars import ContextVar
+import json
 import os
 import re
 import time
@@ -11,6 +12,7 @@ from typing import Callable
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import StructuredTool
+from langgraph.errors import GraphRecursionError
 from langgraph.prebuilt import create_react_agent
 from loguru import logger
 
@@ -134,9 +136,9 @@ def clean_reply(text: str, tool_names) -> str:
     return re.sub(r"^[\s.,:;!?\-]+", "", text).strip()
 
 
-# The end of a sentence: . ! ? or the Hindi danda, followed by whitespace (or ?/! glued to next word).
+# The end of a sentence: . ! ? or the Hindi danda, followed by whitespace (or ?/! glued to next letter in any script).
 # Not after titles like "Dr." ("Dr. Mehta" is one sentence).
-SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?:\.(?=\s)|[!?।](?=\s|[A-Z]))")
+SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?:\.(?=\s)|[!?।](?=\s|[^\W\d_]))")
 # Clause boundary for long first sentences so TTS starts earlier without waiting for the full stop.
 CLAUSE_END = re.compile(r"[,;:](?=\s)")
 CLAUSE_FLUSH_MIN_CHARS = int(os.getenv("CLAUSE_FLUSH_MIN_CHARS", "45"))
@@ -392,11 +394,13 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
     - does nothing until the caller has confirmed, for the tools that need it
       (a phone number read back, a booking, a change, a cancellation), and tells
       the model to ask first (see confirmation.py),
+    - stops a retry loop if the model repeats the exact same rejected call,
     - says a short filler line first ("Let me check our doctors."), so the
       caller isn't left in silence while the lookup runs, and
     - saves its result into the call state, so the model doesn't need an extra
       update_call_state request for it.
     """
+    rejected_calls: set[str] = set()
 
     async def run(**arguments):
         if "thread_id" in arguments:
@@ -410,6 +414,13 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
             ask_first = confirmations.check(tool.name, arguments)
             if ask_first:
                 record_tool(tool.name, 0, ok=False, arguments=arguments)
+                key = json.dumps(arguments, sort_keys=True, ensure_ascii=False, default=str)
+                if key in rejected_calls:
+                    # Same blocked call retried in the same turn: break the loop immediately.
+                    if question_watch is not None:
+                        question_watch.asked = True
+                else:
+                    rejected_calls.add(key)
                 return {"success": False, "needs_confirmation": True, "message": ask_first}
         # The same lookup again in this call: the saved answer, with no server call and no filler line.
         repeated = tool_memory.recall(thread_id, tool.name, arguments)
@@ -581,28 +592,31 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
         sentences = SentenceStreamer(sink, [tool.name for tool in tools], hold=confirmations.holds_claim)
         given = messages + [HumanMessage(content=extra_note)] if extra_note else messages
         question_watch.asked = False
-        async for msg, _ in agent.astream(
-            {"messages": given},
-            config={"callbacks": callbacks},
-            stream_mode="messages",
-        ):
-            # Only the model's text (also when the same chunk carries a tool call). Tool calls and
-            # tool results are not spoken.
-            if isinstance(msg, AIMessageChunk):
-                sentences.add(chunk_text(msg.content))
-                if sentences.asked:
-                    break  # stop immediately once the first question is sent (prevents repetition loops)
-            elif isinstance(msg, ToolMessage) and question_watch.asked:
-                break  # the caller was asked something: the turn ends here (no extra model request)
-            elif (
-                isinstance(msg, ToolMessage)
-                and confirmations.action_executed
-                and confirmations.last_action[1]
-                and not any(word in (state.input or "").lower() for word in ("both", "all", " and "))
+        try:
+            async for msg, _ in agent.astream(
+                {"messages": given},
+                config={"callbacks": callbacks, "recursion_limit": 8},
+                stream_mode="messages",
             ):
-                # Single book/reschedule/cancel succeeded: skip the 2nd LLM call (~1.5-2.0 s and
-                # ~3,500 input tokens) and speak the deterministic confirmation from action_reply().
-                break
+                # Only the model's text (also when the same chunk carries a tool call). Tool calls and
+                # tool results are not spoken.
+                if isinstance(msg, AIMessageChunk):
+                    sentences.add(chunk_text(msg.content))
+                    if sentences.asked:
+                        break  # stop immediately once the first question is sent (prevents repetition loops)
+                elif isinstance(msg, ToolMessage) and question_watch.asked:
+                    break  # the caller was asked something or a rejected call looped: end the turn here
+                elif (
+                    isinstance(msg, ToolMessage)
+                    and confirmations.action_executed
+                    and confirmations.last_action[1]
+                    and not any(word in (state.input or "").lower() for word in ("both", "all", " and "))
+                ):
+                    # Single book/reschedule/cancel succeeded: skip the 2nd LLM call (~1.5-2.0 s and
+                    # ~3,500 input tokens) and speak the deterministic confirmation from action_reply().
+                    break
+        except GraphRecursionError:
+            logger.warning("Agent hit recursion_limit=8 for thread={}; stopping turn cleanly.", thread_id)
         sentences.finish()
         return sentences
 
