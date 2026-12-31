@@ -152,9 +152,13 @@ class VoiceGraph(Runnable):
         if self.on_farewell and filler.is_farewell(user_text):
             self.on_farewell()
 
-        # Instant 0 ms / ₹0 LLM reply for pure social turns (bye, thanks, greetings, wishes).
+        # Instant 0 ms / ₹0 LLM reply for empty STT transcripts and pure social turns
+        # (bye, thanks, greetings, wishes, bare ok). Uses cached PCM audio when available.
         if unfinished is None:
-            instant = filler.instant_social_reply(user_text, language)
+            if not (user_text or "").strip():
+                instant = filler.repeat_reply(language)
+            else:
+                instant = filler.instant_social_reply(user_text, language, self._last_reply)
             if instant:
                 filler.end_turn(token)
                 self._language, self._last_reply = language, instant
@@ -163,7 +167,10 @@ class VoiceGraph(Runnable):
                     self.session.first_text_sent(record)
                     record.finish(instant, "")
                     self.session.finish_turn(record)
-                yield instant
+                if self.speak:
+                    await self.speak(instant)
+                else:
+                    yield instant
                 return
         # Compute the 0 ms fast-path decision synchronously so run_turn() immediately gets
         # tool pruning, confirmation guard, and model tiering. For ambiguous turns, run the

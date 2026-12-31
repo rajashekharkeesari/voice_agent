@@ -52,6 +52,15 @@ CACHED_FILLER_TEXTS = (
     "Your appointment is booked. Is there anything else?",
     "Your appointment is moved. Is there anything else?",
     "Your appointment is cancelled. Is there anything else?",
+    "Hello! How can I help you today?",
+    "Goodbye! Take care.",
+    "You're welcome! Anything else I can help with?",
+    "Good morning! How can I help you today?",
+    "Good afternoon! How can I help you today?",
+    "Good evening! How can I help you today?",
+    "I'm doing well, thank you! How can I help you today?",
+    "Is there anything else I can help you with?",
+    "Sorry, I didn't catch that. Could you repeat?",
 )
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
 CHUNK_SECONDS = 0.1  # send the audio in small pieces, so an interruption stops it quickly

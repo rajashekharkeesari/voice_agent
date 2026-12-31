@@ -25,16 +25,21 @@ _PUNCTUATION = ".,!?।॥;:\"'"
 
 
 def is_short_answer(text: str) -> bool:
-    """True for short finished answers ('Yes.', 'Cardiology.') and complete short questions
-    ('How many departments?'), False for unfinished fragments ('My name is')."""
+    """True for short finished answers ('Yes.', 'Cardiology.'), complete sentences/questions
+    ('I want to book an appointment.'), or empty finalized transcripts — False for unfinished
+    fragments ('My name is', 'I want to')."""
     raw = (text or "").strip()
+    if not raw:
+        return True
     words = [word.strip(_PUNCTUATION).lower() for word in raw.split()]
     words = [word for word in words if word]
     if not words or words[-1] in DANGLING_WORDS:
         return False
     if len(words) <= SHORT_ANSWER_MAX_WORDS:
         return True
-    return len(words) <= QUESTION_MAX_WORDS and (raw.endswith("?") or words[0] in QUESTION_STARTERS)
+    if raw.endswith(("?", "!", "।")):
+        return True
+    return len(words) <= QUESTION_MAX_WORDS and words[0] in QUESTION_STARTERS
 
 
 class ShortAnswerTurnStop(TurnAnalyzerUserTurnStopStrategy):

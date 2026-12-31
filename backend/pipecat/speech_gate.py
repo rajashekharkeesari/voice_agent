@@ -14,6 +14,7 @@ The rest of the pipeline still gets ALL audio, so turn detection and
 interruptions work exactly as before.
 """
 
+import os
 import time
 from collections import deque
 
@@ -26,17 +27,16 @@ from pipecat.frames.frames import (
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat_gnani import GnaniSTTService
 
-PRE_ROLL_SECS = 0.6  # the voice detector reports speech about 0.2 s late
-# Tested: 0.3 s is too short and 0.7 s can leave Gnani waiting to finalize; 1.0 s is reliable.
-TAIL_SECS = 1.0
+PRE_ROLL_SECS = float(os.getenv("STT_PRE_ROLL_SECS", "0.25"))  # VAD_START_SECS is now 0.08 s
+# Configurable silence tail after speech stops (env-tunable for Gnani finalization vs. latency).
+TAIL_SECS = float(os.getenv("STT_TAIL_SECS", "0.70"))
 NO_VOICE_DETECTOR_SECONDS = 30.0  # see GatedGnaniSTTService
 # A pause shorter than this is inside one sentence ("My number is ... 9392..."),
 # so speaking again does not start a new sentence for the latency.
 SAME_SENTENCE_PAUSE_SECS = 3.0
 
-# Seconds from the end of speech to Gnani's transcript, worst case. Measured
-# 0.85 s to 1.84 s; pipecat's default of 1.0 s was too short for Gnani.
-GNANI_TTFS_P99 = 2.5
+# Seconds from the end of speech to Gnani's transcript, worst case. Call #54 averaged 0.7 s.
+GNANI_TTFS_P99 = float(os.getenv("GNANI_TTFS_P99", "1.6"))
 
 
 class SpeechGate:

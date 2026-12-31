@@ -186,6 +186,8 @@ _SOCIAL_REPLIES = {
         "evening": "Good evening! How can I help you today?",
         "how_are_you": "I'm doing well, thank you! How can I help you today?",
         "greeting": "Hello! How can I help you today?",
+        "ack": "Is there anything else I can help you with?",
+        "repeat": "Sorry, I didn't catch that. Could you repeat?",
     },
     "hi-IN": {
         "farewell": "धन्यवाद, अलविदा! अपना ख्याल रखिएगा।",
@@ -195,6 +197,8 @@ _SOCIAL_REPLIES = {
         "evening": "शुभ संध्या! मैं आपकी कैसे मदद कर सकती हूँ?",
         "how_are_you": "मैं ठीक हूँ, धन्यवाद! मैं आपकी कैसे मदद कर सकती हूँ?",
         "greeting": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "ack": "क्या मैं आपकी और कोई मदद कर सकती हूँ?",
+        "repeat": "माफ़ कीजिए, मैं सुन नहीं पाई। कृपया दोबारा बोलिए।",
     },
     "te-IN": {
         "farewell": "ధన్యవాదాలు, బై! జాగ్రత్తగా ఉండండి.",
@@ -204,12 +208,19 @@ _SOCIAL_REPLIES = {
         "evening": "శుభ సాయంత్రం! నేను మీకు ఎలా సహాయం చేయగలను?",
         "how_are_you": "నేను బాగున్నాను, ధన్యవాదాలు! మీకు ఎలా సహాయం చేయగలను?",
         "greeting": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
+        "ack": "మీకు ఇంకా ఏదైనా సహాయం కావాలా?",
+        "repeat": "క్షమించండి, నాకు సరిగ్గా వినిపించలేదు. మళ్లీ చెప్పగలరా?",
     },
 }
 
 
-def instant_social_reply(user_text: str, language: str = "en-IN") -> str:
-    """Return an instant 0 ms reply for pure social turns (bye, thanks, greetings).
+def repeat_reply(language: str = "en-IN") -> str:
+    """Short cached prompt when STT returns empty / unrecognized audio."""
+    return _SOCIAL_REPLIES.get(language, _SOCIAL_REPLIES["en-IN"])["repeat"]
+
+
+def instant_social_reply(user_text: str, language: str = "en-IN", last_bot_reply: str = "") -> str:
+    """Return an instant 0 ms reply for pure social turns (bye, thanks, greetings, bare ok).
 
     Returns "" whenever the message could need a real answer or a tool call.
     """
@@ -231,6 +242,8 @@ def instant_social_reply(user_text: str, language: str = "en-IN") -> str:
         return replies["thanks"]
     if cleaned in ("hi", "hello", "hey", "namaste", "नमस्ते", "నమస్కారం"):
         return replies["greeting"]
+    if cleaned in ("ok", "okay", "alright", "fine") and not asked_a_question(last_bot_reply):
+        return replies["ack"]
     return ""
 
 

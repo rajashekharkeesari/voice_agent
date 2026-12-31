@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from loguru import logger
 from pydantic import BaseModel as _BaseModel
 from starlette.middleware.gzip import GZipMiddleware
+from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
@@ -1072,10 +1073,12 @@ VOICE = "Avinash"  # every timbre-v3.0 voice speaks all languages
 AUDIO_OUT_SAMPLE_RATE = 24000  # the bot's audio; the cached greeting uses the same rate
 COST_UPDATE_SECONDS = 2.5  # how often the browser gets the session cost
 # Seconds of silence before the voice detector says the caller stopped speaking.
-VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.35"))
+VAD_STOP_SECS = float(os.getenv("VAD_STOP_SECS", "0.28"))
+# Max silence Smart Turn v3 waits on an ambiguous pause (default was 3.0 s).
+SMART_TURN_STOP_SECS = float(os.getenv("SMART_TURN_STOP_SECS", "1.0"))
 # Lowered from defaults (0.7 confidence / 0.6 min_volume / 0.2 start_secs) so softer
 # mobile and laptop mics are detected reliably and speech starts sooner.
-VAD_START_SECS = 0.1
+VAD_START_SECS = 0.08
 VAD_CONFIDENCE = 0.5
 VAD_MIN_VOLUME = 0.3
 # Backend noise cancellation filter ("rnnoise" requires `pip install "pipecat-ai[rnnoise]"`).
@@ -1201,7 +1204,13 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
             # with fast completion for short answers (see turn_end.py).
             user_turn_strategies=UserTurnStrategies(
                 start=[VADUserTurnStartStrategy(), TranscriptionUserTurnStartStrategy()],
-                stop=[ShortAnswerTurnStop(turn_analyzer=LocalSmartTurnAnalyzerV3())],
+                stop=[
+                    ShortAnswerTurnStop(
+                        turn_analyzer=LocalSmartTurnAnalyzerV3(
+                            params=SmartTurnParams(stop_secs=SMART_TURN_STOP_SECS)
+                        )
+                    )
+                ],
             ),
             # Silence after the bot stopped speaking: see on_user_turn_idle below.
             user_idle_timeout=IDLE_SECONDS,
