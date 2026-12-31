@@ -68,6 +68,76 @@ def _send_twilio(to_phone: str, body: str):
         logger.warning("Twilio notification failed ({}).", error)
 
 
+def _format_whatsapp_digits(to_phone: str) -> str:
+    """Digits only with country code for Meta WhatsApp Cloud API (e.g. 919392523393)."""
+    digits = "".join(ch for ch in (to_phone or "") if ch.isdigit())
+    if len(digits) == 10:
+        return f"91{digits}"
+    return digits
+
+
+def _load_meta_whatsapp_config() -> dict | None:
+    """Return enabled Meta WhatsApp Cloud API credentials from IntegrationConfig (or env)."""
+    env_phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    env_token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+    if env_phone_id and env_token:
+        return {"phone_number_id": env_phone_id, "access_token": env_token}
+    try:
+        from backend.db.connection import get_session
+        from backend.models.integration_config import IntegrationConfig
+
+        with get_session() as db:
+            row = (
+                db.query(IntegrationConfig)
+                .filter(IntegrationConfig.channel == "whatsapp", IntegrationConfig.enabled.is_(True))
+                .order_by(IntegrationConfig.id.desc())
+                .first()
+            )
+            if not row:
+                return None
+            cfg = json.loads(row.config_json or "{}")
+            phone_id = str(cfg.get("phone_number_id") or "").strip()
+            token = str(cfg.get("access_token") or "").strip()
+            if phone_id and token:
+                return {"phone_number_id": phone_id, "access_token": token}
+    except Exception as error:  # noqa: BLE001 - never break bookings for notifications
+        logger.debug("Could not load WhatsApp integration config ({}).", error)
+    return None
+
+
+def _send_meta_whatsapp(to_phone: str, body: str):
+    """Send a text message via Meta WhatsApp Cloud API using Integrations UI / env credentials."""
+    cfg = _load_meta_whatsapp_config()
+    if not cfg:
+        return
+    to_digits = _format_whatsapp_digits(to_phone)
+    if not to_digits or not body:
+        return
+    version = os.getenv("WHATSAPP_GRAPH_VERSION", "v20.0").strip() or "v20.0"
+    url = f"https://graph.facebook.com/{version}/{cfg['phone_number_id']}/messages"
+    payload = {
+        "messaging_product": "whatsapp",
+        "to": to_digits,
+        "type": "text",
+        "text": {"body": body},
+    }
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {cfg['access_token']}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            logger.info("Meta WhatsApp sent -> HTTP {}", resp.status)
+    except Exception as error:  # noqa: BLE001 - never break bookings for notifications
+        logger.warning("Meta WhatsApp send failed ({}).", error)
+
+
 def _run_bg(fn, *args):
     threading.Thread(target=fn, args=args, daemon=True).start()
 
@@ -82,7 +152,7 @@ def notify_appointment_event(
     patient_phone: str = "",
     message: str = "",
 ):
-    """Fire webhook / Twilio SMS/WhatsApp confirmation for book, reschedule, or cancel."""
+    """Fire webhook / Twilio / Meta WhatsApp Cloud API confirmation for book, reschedule, or cancel."""
     webhook_url = os.getenv("NOTIFY_WEBHOOK_URL", "").strip()
     payload = {
         "event": event,
@@ -97,6 +167,8 @@ def notify_appointment_event(
         _run_bg(_post_json, webhook_url, payload)
     if message and patient_phone and os.getenv("TWILIO_ACCOUNT_SID", "").strip():
         _run_bg(_send_twilio, patient_phone, message)
+    if message and patient_phone:
+        _run_bg(_send_meta_whatsapp, patient_phone, message)
 
 
 def fire_post_call_webhook(payload: dict):
