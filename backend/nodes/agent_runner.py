@@ -136,9 +136,9 @@ def clean_reply(text: str, tool_names) -> str:
     return re.sub(r"^[\s.,:;!?\-]+", "", text).strip()
 
 
-# The end of a sentence: . ! ? or the Hindi danda, followed by whitespace (or ?/! glued to next letter in any script).
+# The end of a sentence: . ! ? or the Hindi danda, followed by whitespace (or ?/! glued to next text in any script).
 # Not after titles like "Dr." ("Dr. Mehta" is one sentence).
-SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?:\.(?=\s)|[!?।](?=\s|[^\W\d_]))")
+SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)(?:\.(?=\s)|[!?।](?=\s|[^\W\d_]|[\"'(\[]))")
 # Clause boundary for long first sentences so TTS starts earlier without waiting for the full stop.
 CLAUSE_END = re.compile(r"[,;:](?=\s)")
 CLAUSE_FLUSH_MIN_CHARS = int(os.getenv("CLAUSE_FLUSH_MIN_CHARS", "45"))
