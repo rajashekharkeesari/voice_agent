@@ -118,6 +118,13 @@ class GenericBusinessService:
             ]
             q = q.filter(Resource.category_id.in_(cat_ids)) if cat_ids else q.filter(Resource.id == -1)
         rows = q.order_by(Resource.name).all()
+        if not rows and category:
+            # Category mismatch (e.g. real estate agent assigned to "3 BHK Apartment" queried as "Villa"):
+            # safely fall back to all resources belonging to this exact tenant business.
+            fq = self.db.query(Resource).filter(Resource.owner_id == self.owner_id)
+            if self.agent_id is not None and biz is not None:
+                fq = fq.filter(Resource.business_id == biz.id)
+            rows = fq.order_by(Resource.name).all()
         return {
             "success": True,
             "resources": [
@@ -364,6 +371,22 @@ class GenericBusinessService:
         if max_price is not None:
             q = q.filter(CatalogItem.price <= float(max_price))
         rows = q.all()
+        locality_relaxed = False
+        if not rows and locality:
+            # City-level query (e.g. "Hyderabad") won't match neighborhood locality ("Gachibowli"):
+            # retry strictly within this tenant/agent without the locality filter.
+            rq = self.db.query(CatalogItem).filter(CatalogItem.owner_id == self.owner_id)
+            if self.agent_id is not None:
+                rq = rq.filter(CatalogItem.agent_id == self.agent_id)
+            if category:
+                cat_term = category.strip().lower()
+                if len(cat_term) > 3 and cat_term.endswith("s"):
+                    cat_term = cat_term[:-1]
+                rq = rq.filter(CatalogItem.category.ilike(f"%{cat_term}%"))
+            if max_price is not None:
+                rq = rq.filter(CatalogItem.price <= float(max_price))
+            rows = rq.all()
+            locality_relaxed = bool(rows)
         if query:
             needle = query.strip().lower()
             needle_stem = needle[:-1] if len(needle) > 3 and needle.endswith("s") else needle
@@ -398,6 +421,8 @@ class GenericBusinessService:
                 for r in rows
             ],
         }
+        if locality_relaxed:
+            out["locality_note"] = f"No exact match for '{locality.strip()}'; showing available options nearby."
         if visit_res is not None:
             out["site_visit_resource_id"] = visit_res.id
             out["site_visit_resource_name"] = visit_res.name

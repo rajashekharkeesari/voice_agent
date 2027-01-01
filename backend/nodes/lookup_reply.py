@@ -168,15 +168,16 @@ def render_generic_lookup_reply(
 
     vocab = get_vocabulary(business_type, language)
     if tool_name == "list_resources" and result.get("success"):
+        res_label = "site-visit agent" if (business_type or "").lower() == "real_estate" else vocab["resource"]
         names = [r.get("name") for r in (result.get("resources") or [])[:5] if r.get("name")]
         if not names:
-            return f"No {vocab['resource']} options are currently listed."
+            return f"No {res_label} options are currently listed."
         joined = _join_and(names, language)
         if language == "hi-IN":
-            return f"उपलब्ध {vocab['resource']}: {joined}। आप किसे चुनना चाहेंगे?"
+            return f"उपलब्ध {res_label}: {joined}। आप किसे चुनना चाहेंगे?"
         if language == "te-IN":
-            return f"అందుబాటులో ఉన్న {vocab['resource']}: {joined}. మీరు దేన్ని ఎంచుకోవాలి?"
-        return f"Available {vocab['resource']} options: {joined}. Which one would you like?"
+            return f"అందుబాటులో ఉన్న {res_label}: {joined}. మీరు దేన్ని ఎంచుకోవాలి?"
+        return f"Available {res_label}: {joined}. Which one would you like?"
     if tool_name == "search_catalog" and result.get("success"):
         items = (result.get("items") or [])[:3]
         if not items:
