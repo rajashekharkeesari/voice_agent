@@ -45,7 +45,7 @@ LINES = {
         "register": ["Registering you now.", "Setting up your record.", "Adding you to our system."],
         "appointments": ["Checking your appointments.", "Pulling up your bookings.", "Let me see your appointments."],
         "availability": [
-            "Checking the doctor's times.",
+            "Checking available times.",
             "Let me see what's free.",
             "Looking at the schedule.",
             "Checking {doctor}'s times.",
@@ -60,7 +60,7 @@ LINES = {
         "patient": ["आपका रिकॉर्ड देख रही हूँ।", "आपकी जानकारी खोज रही हूँ।", "एक पल, फ़ाइल देख रही हूँ।"],
         "register": ["रजिस्ट्रेशन कर रही हूँ।", "आपका रिकॉर्ड बना रही हूँ।"],
         "appointments": ["अपॉइंटमेंट देख रही हूँ।", "आपकी बुकिंग देख रही हूँ।"],
-        "availability": ["डॉक्टर का समय देख रही हूँ।", "देखती हूँ कौन सा समय खाली है।", "शेड्यूल देख रही हूँ।"],
+        "availability": ["उपलब्ध समय देख रही हूँ।", "देखती हूँ कौन सा समय खाली है।", "शेड्यूल देख रही हूँ।"],
         "book": ["बुक कर रही हूँ।", "वह समय आपके लिए रख रही हूँ।"],
         "reschedule": ["बदल रही हूँ।", "आपकी अपॉइंटमेंट बदल रही हूँ।"],
         "cancel": ["रद्द कर रही हूँ।", "इसे रद्द कर देती हूँ।"],
@@ -70,7 +70,7 @@ LINES = {
         "patient": ["మీ రికార్డు చూస్తున్నాను.", "మీ వివరాలు వెతుకుతున్నాను.", "ఒక్క నిమిషం, ఫైల్ చూస్తున్నాను."],
         "register": ["నమోదు చేస్తున్నాను.", "మీ రికార్డు తయారు చేస్తున్నాను."],
         "appointments": ["అపాయింట్‌మెంట్లు చూస్తున్నాను.", "మీ బుకింగ్‌లు చూస్తున్నాను."],
-        "availability": ["డాక్టర్ సమయం చూస్తున్నాను.", "ఏ సమయం ఖాళీగా ఉందో చూస్తున్నాను.", "షెడ్యూల్ చూస్తున్నాను."],
+        "availability": ["ఖాళీ సమయాలు చూస్తున్నాను.", "ఏ సమయం ఖాళీగా ఉందో చూస్తున్నాను.", "షెడ్యూల్ చూస్తున్నాను."],
         "book": ["బుక్ చేస్తున్నాను.", "ఆ సమయాన్ని మీకోసం రిజర్వ్ చేస్తున్నాను."],
         "reschedule": ["మారుస్తున్నాను.", "మీ అపాయింట్‌మెంట్ మారుస్తున్నాను."],
         "cancel": ["రద్దు చేస్తున్నాను.", "దాన్ని రద్దు చేస్తున్నాను."],
@@ -81,7 +81,7 @@ LINES = {
 # Said when the bot has said nothing THINKING_SECONDS after the caller's sentence reached it.
 # Default 2.0 s avoids awkward double utterances when replies arrive near 1.5 s.
 # THINKING_LINE_SECONDS=0 turns it off.
-THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "2.0"))
+THINKING_SECONDS = float(os.getenv("THINKING_LINE_SECONDS", "2.5"))
 THINKING_LINES = {
     "en-IN": ["One moment.", "Just a second.", "Sure, one moment.", "Let me check."],
     "hi-IN": ["एक पल।", "एक सेकंड।", "जी, देख रही हूँ।"],
@@ -185,7 +185,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "Good afternoon! How can I help you today?",
         "evening": "Good evening! How can I help you today?",
         "how_are_you": "I'm doing well, thank you! How can I help you today?",
-        "greeting": "Hi there! Thanks for asking, I'm doing well. How can I help you today?",
+        "greeting": "Hi! Doing great, thanks. How can I help?",
         "ack": "Is there anything else I can help you with?",
         "repeat": "Sorry, I didn't catch that. Could you repeat?",
     },
@@ -196,7 +196,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
         "evening": "शुभ संध्या! मैं आपकी कैसे मदद कर सकती हूँ?",
         "how_are_you": "मैं ठीक हूँ, धन्यवाद! मैं आपकी कैसे मदद कर सकती हूँ?",
-        "greeting": "नमस्ते! पूछने के लिए धन्यवाद, मैं ठीक हूँ। मैं आपकी कैसे मदद कर सकती हूँ?",
+        "greeting": "नमस्ते! मैं ठीक हूँ, धन्यवाद। कैसे मदद करूँ?",
         "ack": "क्या मैं आपकी और कोई मदद कर सकती हूँ?",
         "repeat": "माफ़ कीजिए, मैं सुन नहीं पाई। कृपया दोबारा बोलिए।",
     },
@@ -207,7 +207,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
         "evening": "శుభ సాయంత్రం! నేను మీకు ఎలా సహాయం చేయగలను?",
         "how_are_you": "నేను బాగున్నాను, ధన్యవాదాలు! మీకు ఎలా సహాయం చేయగలను?",
-        "greeting": "నమస్కారం! అడిగినందుకు ధన్యవాదాలు, నేను బాగున్నాను. మీకు ఎలా సహాయం చేయగలను?",
+        "greeting": "నమస్కారం! నేను బాగున్నాను. ఎలా సహాయం చేయగలను?",
         "ack": "మీకు ఇంకా ఏదైనా సహాయం కావాలా?",
         "repeat": "క్షమించండి, నాకు సరిగ్గా వినిపించలేదు. మళ్లీ చెప్పగలరా?",
     },
