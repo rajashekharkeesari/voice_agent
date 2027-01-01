@@ -298,7 +298,13 @@ def _get_handoff_tool():
 _HOSPITAL_BUSINESS_TYPES = frozenset({"", "hospital", "clinic"})
 
 
+def _use_generic_path_for_hospital() -> bool:
+    return os.getenv("USE_GENERIC_PATH_FOR_HOSPITAL", "off").strip().lower() in ("on", "1", "true", "yes")
+
+
 def _is_hospital_agent(active: dict | None) -> bool:
+    if _use_generic_path_for_hospital():
+        return False
     if not active:
         return True
     return str(active.get("business_type") or "hospital").strip().lower() in _HOSPITAL_BUSINESS_TYPES
@@ -584,6 +590,30 @@ async def load_directory() -> str:
     return await asyncio.to_thread(get_directory)
 
 
+# Front-desk (supervisor) vs booking (appointment) capability sets for strict narrowing.
+_SUPERVISOR_CAPABILITIES = frozenset({"info", "search", "identify", "register", "callback", "escalate", "notify"})
+_BOOKING_CAPABILITIES = frozenset({"identify", "register", "search", "availability", "book", "change", "cancel", "lookup", "callback", "escalate", "notify", "info"})
+
+
+def _scope_tools_by_node_capabilities(tools: list, node_tool_names, active: dict | None) -> list:
+    """Narrow tools using node/stage capabilities (never bypasses scoping for non-hospital agents)."""
+    if node_tool_names is None:
+        return tools
+    agent_id = active["id"] if active else None
+    agent_custom = _custom_tools_cache_by_agent.get(agent_id, (0, []))[1]
+    always_keep = {getattr(t, "name", None) for t in agent_custom} | {"escalate_to_human"}
+
+    if _is_hospital_agent(active):
+        return [t for t in tools if t.name in node_tool_names or t.name in always_keep]
+
+    from backend.services.tool_registry import get_tool_capability
+
+    is_booking_node = any(n in node_tool_names for n in ("book_appointment", "reschedule_appointment", "cancel_appointment"))
+    allowed_caps = _BOOKING_CAPABILITIES if is_booking_node else _SUPERVISOR_CAPABILITIES
+    scoped = [t for t in tools if get_tool_capability(t.name) in allowed_caps or t.name in always_keep]
+    return scoped if scoped else tools
+
+
 async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=None) -> str:
     """Answer the caller's latest sentence and return the reply text.
 
@@ -594,18 +624,10 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     tools = await _load_tools()
     decision = current_decision.get()
     if tool_names is not None:
-        # Only the tools this node needs; for non-hospital agents keep their template DB tools,
-        # custom HTTP tools, and handoff so hospital stage names never strip them.
         from backend.services.knowledge_service import get_active_agent
 
         active = get_active_agent()
-        agent_id = active["id"] if active else None
-        agent_custom = _custom_tools_cache_by_agent.get(agent_id, (0, []))[1]
-        always_keep = {getattr(t, "name", None) for t in agent_custom} | {"escalate_to_human"}
-        if _uses_builtin_db(active) and not _is_hospital_agent(active):
-            btype = str((active or {}).get("business_type") or "service_desk").strip().lower()
-            always_keep |= _template_enabled_tool_names(btype)
-        tools = [tool for tool in tools if tool.name in tool_names or tool.name in always_keep]
+        tools = _scope_tools_by_node_capabilities(tools, tool_names, active)
     if decision is not None and not get_prompt_cache():
         from backend.nodes.decision import tools_for_route
 
@@ -614,9 +636,12 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
             pruned = tools_for_route(route, [t.name for t in tools])
             tools = [tool for tool in tools if tool.name in pruned]
     if getattr(state, "patient_id", None) and not get_prompt_cache():
-        # Without prefix caching, drop identity tools once patient_id is recorded
+        # Without prefix caching, drop identity tools once contact/patient_id is recorded
         # to save input tokens and prevent redundant lookups.
-        tools = [tool for tool in tools if tool.name not in ("identify_patient", "register_patient")]
+        tools = [
+            tool for tool in tools
+            if tool.name not in ("identify_patient", "register_patient", "identify_contact", "register_contact")
+        ]
 
     # The fixed part (rules, directory) is the system message: the same for every
     # call, so Gemini can cache it. The live part (language, date, call state)

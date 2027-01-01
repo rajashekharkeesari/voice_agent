@@ -420,7 +420,7 @@ export default function SessionsPage() {
                       <div>
                         <div className="flex items-center gap-2 text-xs font-medium text-[#0F6E6E]">
                           <span>
-                            {turn.kind === "greeting" ? "Receptionist (greeting)" : "Receptionist"}
+                            {turn.kind === "greeting" ? "Agent (greeting)" : "Agent"}
                           </span>
                           {turn.kind === "interrupted" && (
                             <span className="rounded border border-[#E5C99A] bg-[#FDF6E9] px-1.5 py-0.5 text-[10px] text-[#A66300]">

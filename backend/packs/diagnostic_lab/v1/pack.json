@@ -96,7 +96,6 @@
     "create_booking",
     "reschedule_booking",
     "cancel_booking",
-    "cancel_all_bookings",
     "create_callback",
     "escalate_to_human",
     "search_catalog",
@@ -119,7 +118,6 @@
     "create_booking": "book",
     "reschedule_booking": "change",
     "cancel_booking": "cancel",
-    "cancel_all_bookings": "cancel",
     "create_callback": "callback",
     "escalate_to_human": "escalate",
     "search_catalog": "search",
@@ -146,7 +144,7 @@
       ]
     },
     {
-      "name": "choose_time",
+      "name": "choose",
       "capabilities": [
         "availability",
         "search"

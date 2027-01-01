@@ -96,14 +96,12 @@
     "create_booking",
     "reschedule_booking",
     "cancel_booking",
-    "cancel_all_bookings",
     "create_callback",
     "escalate_to_human",
     "check_open_now",
     "send_whatsapp_message",
     "get_booking_details",
-    "update_contact",
-    "join_waitlist"
+    "update_contact"
   ],
   "capability_map": {
     "get_business_info": "info",
@@ -118,36 +116,29 @@
     "create_booking": "book",
     "reschedule_booking": "change",
     "cancel_booking": "cancel",
-    "cancel_all_bookings": "cancel",
     "create_callback": "callback",
     "escalate_to_human": "escalate",
     "check_open_now": "info",
     "send_whatsapp_message": "notify",
     "get_booking_details": "lookup",
-    "update_contact": "register",
-    "join_waitlist": "callback"
+    "update_contact": "register"
   },
   "stages": [
     {
-      "name": "identify",
+      "name": "request",
       "capabilities": [
+        "info",
+        "search",
         "identify",
-        "register",
-        "info"
+        "register"
       ]
     },
     {
-      "name": "find",
+      "name": "details",
       "capabilities": [
         "search",
-        "info"
-      ]
-    },
-    {
-      "name": "choose_time",
-      "capabilities": [
         "availability",
-        "search"
+        "info"
       ]
     },
     {
@@ -160,7 +151,7 @@
       ]
     },
     {
-      "name": "done",
+      "name": "close",
       "capabilities": [
         "info",
         "callback",

@@ -166,7 +166,7 @@ export default function BusinessDataPanel({ agent }) {
         <div className="space-y-3">
           <form onSubmit={addResource} className="grid grid-cols-1 gap-2 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-3 sm:grid-cols-3">
             <input className="input-field sm:col-span-2" placeholder="Name (e.g. Riya, Room 2)" value={resName} onChange={(e) => setResName(e.target.value)} required />
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <select className="input-field" value={resType} onChange={(e) => setResType(e.target.value)}>
                 <option value="staff">Staff</option>
                 <option value="room">Room</option>
@@ -189,7 +189,7 @@ export default function BusinessDataPanel({ agent }) {
           <form onSubmit={addService} className="grid grid-cols-1 gap-2 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-3 sm:grid-cols-4">
             <input className="input-field sm:col-span-2" placeholder="Service (e.g. Haircut)" value={svcName} onChange={(e) => setSvcName(e.target.value)} required />
             <input type="number" className="input-field" placeholder="Minutes" value={svcDur} onChange={(e) => setSvcDur(e.target.value)} />
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input type="number" className="input-field" placeholder="Price" value={svcPrice} onChange={(e) => setSvcPrice(e.target.value)} />
               <button type="submit" className="btn-primary shrink-0 px-3 text-xs">Add</button>
             </div>
@@ -205,7 +205,7 @@ export default function BusinessDataPanel({ agent }) {
 
       {tab === "slots" && (
         <div className="space-y-3">
-          <form onSubmit={addSlot} className="grid grid-cols-2 gap-2 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-3 sm:grid-cols-5">
+          <form onSubmit={addSlot} className="grid grid-cols-1 gap-2 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-3 sm:grid-cols-5">
             <select className="input-field" value={slotResId} onChange={(e) => setSlotResId(e.target.value)} required>
               <option value="">Resource…</option>
               {resources.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -232,7 +232,7 @@ export default function BusinessDataPanel({ agent }) {
               <input className="input-field" placeholder="Locality" value={catLocality} onChange={(e) => setCatLocality(e.target.value)} />
               <input type="number" className="input-field" placeholder="Price" value={catPrice} onChange={(e) => setCatPrice(e.target.value)} />
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input className="input-field" placeholder="Category (e.g. 3 BHK Apartment)" value={catCategory} onChange={(e) => setCatCategory(e.target.value)} />
               <input className="input-field" placeholder="Short description" value={catDesc} onChange={(e) => setCatDesc(e.target.value)} />
               <button type="submit" className="btn-primary shrink-0 px-3 text-xs">Add</button>

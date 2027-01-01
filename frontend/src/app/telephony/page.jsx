@@ -225,7 +225,7 @@ export default function TelephonyPage() {
           Phone &amp; SIP
         </h1>
         <p className="mt-1 max-w-[65ch] text-sm text-[#566573]">
-          Configure incoming and outgoing phone lines for your hospital receptionist.
+          Configure incoming and outgoing phone lines for your voice agents.
         </p>
       </div>
 
@@ -498,7 +498,7 @@ export default function TelephonyPage() {
             Human handoff (warm transfer)
           </h2>
           <p className="mt-0.5 text-xs text-[#566573]">
-            Transfer an active call straight to a human receptionist. If no SIP room is provided, a priority callback is added to the Dashboard.
+            Transfer an active call straight to a human staff member. If no SIP room is provided, a priority callback is added to the Dashboard.
           </p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

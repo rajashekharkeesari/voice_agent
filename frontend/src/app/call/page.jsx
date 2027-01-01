@@ -37,7 +37,7 @@ const EMPTY_COST = {
 const STARTER_PROMPTS = [
   "I'm Raj Kumar, my number is 9876543210",
   "Book a cardiology appointment tomorrow",
-  "What doctors are available today?",
+  "What slots are available today?",
 ];
 
 const normalize = (s) => s.replace(/\s+/g, " ").trim();
@@ -430,7 +430,7 @@ export default function TestCallPage() {
               type="button"
               onClick={handleHandoffToHuman}
               className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl border border-[#DCE3E8] bg-white px-3.5 text-xs font-medium text-[#18222B] transition-colors hover:border-[#0F6E6E] hover:text-[#0F6E6E]"
-              title="Escalate or transfer this caller to a human receptionist"
+              title="Escalate or transfer this caller to a human staff member"
             >
               <UserRoundCheck className="h-4 w-4" />
               <span className="hidden sm:inline">Transfer to human</span>

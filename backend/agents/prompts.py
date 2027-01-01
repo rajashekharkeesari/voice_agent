@@ -286,6 +286,8 @@ def _knowledge_block() -> str:
 
 
 def _is_non_hospital_profile() -> bool:
+    if os.getenv("USE_GENERIC_PATH_FOR_HOSPITAL", "off").strip().lower() in ("on", "1", "true", "yes"):
+        return True
     from backend.services.knowledge_service import get_active_agent
 
     profile = get_active_agent()

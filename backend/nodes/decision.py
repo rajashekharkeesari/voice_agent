@@ -38,18 +38,7 @@ VALID_ROUTES = (
     "other",
 )
 
-# Exact minimal tools per route (used when pruning schemas for lower tokens & fewer errors).
-ROUTE_TOOLS: dict[str, tuple[str, ...]] = {
-    "faq": (),
-    "social": (),
-    "identify": ("identify_patient", "register_patient"),
-    "slots": ("list_available_slots", "list_available_doctors"),
-    "book": ("book_appointment", "list_available_slots"),
-    "reschedule": ("reschedule_appointment", "list_available_slots"),
-    "cancel": ("cancel_appointment", "cancel_all_appointments"),
-    "callback": ("request_callback",),
-    "escalate": ("escalate_to_human", "request_callback"),
-}
+# Route pruning is driven by backend/services/tool_registry.py ROUTE_CAPABILITIES (generic across all domains).
 
 # Filler category (matching backend/nodes/filler.py LINES keys) per route.
 ROUTE_FILLER_KIND: dict[str, str] = {
@@ -245,14 +234,14 @@ def _parse_decision_json(raw: str, latency_ms: int) -> TurnDecision:
     )
 
 
-_DECISION_PROMPT = """Classify the caller's latest message for a hospital voice receptionist.
+_DECISION_PROMPT = """Classify the caller's latest message for a multi-business voice receptionist.
 Return ONLY valid JSON with these exact keys:
 {"route":"faq|identify|slots|book|reschedule|cancel|callback|social|escalate|other","confirm":"confirm|reject|modify|none","farewell":false,"escalate":false,"turn_complete":true,"complexity":"simple|complex"}
 
 Rules:
 - farewell=true ONLY if caller is clearly ending the call (even in Hindi/Telugu/codemix).
 - escalate=true if caller wants a human/staff/manager or is frustrated.
-- route=faq for hospital hours, address, fees, insurance, policies (no DB tool needed).
+- route=faq for business hours, address, fees, policies (no DB tool needed).
 - route=social for greetings, thanks, wishes, goodbyes.
 - turn_complete=false if caller stopped mid-sentence or mid-phone-number.
 - complexity=simple for greetings, FAQ, single confirmations; complex for multi-step/mixed requests."""

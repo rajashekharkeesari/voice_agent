@@ -84,7 +84,7 @@ export default function ChannelNumbersPanel({ agent }) {
       ) : (
         <div className="space-y-2">
           {visible.map((row) => (
-            <div key={row.id} className="flex items-center justify-between rounded border border-[#DCE3E8] bg-white px-3 py-2 text-xs">
+            <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#DCE3E8] bg-white px-3 py-2 text-xs">
               <span>
                 <span className="mr-2 rounded border border-[#B8DADA] bg-[#EEF6F6] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#0F6E6E]">
                   {row.channel}

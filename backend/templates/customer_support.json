@@ -84,5 +84,108 @@
       "title": "Support Hours",
       "content": "Live agents are available Monday to Saturday, 9 AM to 7 PM."
     }
-  ]
+  ],
+  "stages": [
+    {
+      "name": "understand",
+      "capabilities": [
+        "info",
+        "search",
+        "escalate"
+      ]
+    },
+    {
+      "name": "look_up",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "act",
+      "capabilities": [
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    },
+    {
+      "name": "close",
+      "capabilities": [
+        "info",
+        "escalate"
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "name": "issue",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "understand",
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "What issue are you facing?"
+      }
+    },
+    {
+      "name": "order_ref",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "What is your order reference?"
+      }
+    },
+    {
+      "name": "urgency",
+      "type": "string",
+      "required": false,
+      "ask_order": 3,
+      "stages": [
+        "understand",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "How urgent is this?"
+      }
+    },
+    {
+      "name": "ticket_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 4,
+      "stages": [
+        "act",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "resolution",
+      "type": "string",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "close"
+      ],
+      "questions": {}
+    }
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "search_catalog": "search",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify"
+  }
 }

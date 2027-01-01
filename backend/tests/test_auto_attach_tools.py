@@ -109,9 +109,15 @@ def test_builtin_db_default_on_combines_builtin_and_custom_tools():
 def test_common_cross_vertical_tools_work_and_auto_attach():
     from backend.services.template_service import get_template
 
-    for btype in ("salon", "real_estate", "dental", "diagnostic_lab", "service_desk"):
+    for btype in ("salon", "dental", "diagnostic_lab"):
         enabled = set(get_template(btype)["enabled_tools"])
         assert {"check_open_now", "send_whatsapp_message", "get_booking_details", "update_contact", "join_waitlist"}.issubset(enabled)
+
+    for btype in ("real_estate", "service_desk"):
+        enabled = set(get_template(btype)["enabled_tools"])
+        assert {"check_open_now", "send_whatsapp_message", "get_booking_details", "update_contact"}.issubset(enabled)
+        assert "join_waitlist" not in enabled
+        assert "cancel_all_bookings" not in enabled
 
     support_enabled = set(get_template("customer_support")["enabled_tools"])
     assert {"check_open_now", "send_whatsapp_message"}.issubset(support_enabled)

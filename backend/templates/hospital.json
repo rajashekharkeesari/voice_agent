@@ -114,5 +114,144 @@
       "title": "24/7 Emergency",
       "content": "Emergency and ambulance services run 24/7."
     }
-  ]
+  ],
+  "stages": [
+    {
+      "name": "identify",
+      "capabilities": [
+        "identify",
+        "register",
+        "info"
+      ]
+    },
+    {
+      "name": "find",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "choose",
+      "capabilities": [
+        "availability",
+        "search"
+      ]
+    },
+    {
+      "name": "confirm",
+      "capabilities": [
+        "book",
+        "change",
+        "cancel",
+        "lookup"
+      ]
+    },
+    {
+      "name": "done",
+      "capabilities": [
+        "info",
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "name": "resource",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "find",
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which doctor?"
+      }
+    },
+    {
+      "name": "service",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "find",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which department?"
+      }
+    },
+    {
+      "name": "date",
+      "type": "string",
+      "required": true,
+      "ask_order": 3,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which date?"
+      }
+    },
+    {
+      "name": "time",
+      "type": "string",
+      "required": true,
+      "ask_order": 4,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which time?"
+      }
+    },
+    {
+      "name": "selected_slot",
+      "type": "int",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "booking_ref",
+      "type": "int",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "done"
+      ],
+      "questions": {}
+    }
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "list_categories": "info",
+    "list_resources": "search",
+    "find_resource": "search",
+    "list_services": "info",
+    "list_available_slots": "availability",
+    "identify_contact": "identify",
+    "register_contact": "register",
+    "get_contact_bookings": "lookup",
+    "create_booking": "book",
+    "reschedule_booking": "change",
+    "cancel_booking": "cancel",
+    "cancel_all_bookings": "cancel",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify",
+    "get_booking_details": "lookup",
+    "update_contact": "register",
+    "join_waitlist": "callback"
+  }
 }

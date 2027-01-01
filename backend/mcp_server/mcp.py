@@ -12,7 +12,7 @@ from backend.mcp_server.state_tools import register_state_tools
 # --------------------------------------------------
 # Central MCP server
 # --------------------------------------------------
-mcp = FastMCP("Hospital MCP")
+mcp = FastMCP("Voice Agent MCP")
 
 # --------------------------------------------------
 # Register all tools

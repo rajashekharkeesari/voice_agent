@@ -184,7 +184,7 @@ export default function AnalyticsPage() {
             Analytics
           </h1>
           <p className="mt-1 text-sm text-[#566573]">
-            Live call volume, outcomes, doctor load, and cost calculated directly from your recorded sessions.
+            Live call volume, outcomes, resource load, and cost calculated directly from your recorded sessions.
           </p>
         </div>
         <button
@@ -242,11 +242,11 @@ export default function AnalyticsPage() {
         />
 
         <BarList
-          title="Scheduled appointments by doctor"
-          subtitle="Doctor workload from active bookings"
+          title="Scheduled bookings by resource"
+          subtitle="Workload from active bookings"
           rows={metrics.docRows}
           valueFormatter={(v, row) => `${v} booked · ${row.slots} free`}
-          emptyText="No doctors added yet."
+          emptyText="No resources added yet."
         />
 
         <BarList

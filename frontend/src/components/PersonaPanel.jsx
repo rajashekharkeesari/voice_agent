@@ -96,7 +96,7 @@ export default function PersonaPanel({ agent, onSaved }) {
     <div className="space-y-4">
       <form onSubmit={handleSave} className="space-y-3 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-4">
         <div className="text-xs font-medium text-[#18222B]">Voice style &amp; persona</div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs text-[#566573]">Tone</label>
             <select className="input-field capitalize" value={tone} onChange={(e) => setTone(e.target.value)}>

@@ -99,7 +99,7 @@ export default function LoginPage() {
                   </label>
                   <input
                     className="input-field"
-                    placeholder="Sunrise Hospital"
+                    placeholder="Your business name"
                     value={hospitalName}
                     onChange={(e) => setHospitalName(e.target.value)}
                     required

@@ -135,3 +135,51 @@ def test_secondary_capability_packs_merge_tools():
     assert "create_booking" in spec.enabled_tools
     assert "search_catalog" in spec.enabled_tools
     assert spec.capability_map["search_catalog"] == "search"
+
+
+def test_supervisor_node_never_receives_mutation_tools_for_non_hospital():
+    from types import SimpleNamespace
+    from backend.agents.prompts import APPOINTMENT_TOOLS, SUPERVISOR_TOOLS
+    from backend.nodes.agent_runner import _scope_tools_by_node_capabilities
+    from backend.services.domain_pack import load_pack
+
+    pack = load_pack("real_estate", 1)
+    canonical = [SimpleNamespace(name=("list_generic_slots" if t == "list_available_slots" else t)) for t in pack.enabled_tools]
+    active = {"id": 9, "business_type": "real_estate"}
+
+    sup_names = {t.name for t in _scope_tools_by_node_capabilities(canonical, SUPERVISOR_TOOLS, active)}
+    book_names = {t.name for t in _scope_tools_by_node_capabilities(canonical, APPOINTMENT_TOOLS, active)}
+
+    # Supervisor (front desk) strictly excludes booking mutations & slot listing
+    assert sup_names.isdisjoint({"create_booking", "reschedule_booking", "cancel_booking", "cancel_all_bookings", "list_generic_slots"})
+    assert {"search_catalog", "get_business_info", "escalate_to_human"}.issubset(sup_names)
+    # Booking node receives booking tools
+    assert {"create_booking", "reschedule_booking", "cancel_booking", "list_generic_slots"}.issubset(book_names)
+    assert len(sup_names) < len(book_names)
+
+
+def test_hospital_generic_path_feature_flag(monkeypatch):
+    from unittest.mock import patch
+    from backend.agents import prompts
+    from backend.nodes import agent_runner
+
+    hosp = {"id": 1, "owner_id": 1, "business_type": "hospital", "business_name": "Sunrise", "agent_name": "Maya"}
+    clinic = {"id": 2, "owner_id": 1, "business_type": "clinic", "business_name": "CareFirst", "agent_name": "Ananya"}
+
+    # Default OFF -> legacy path preserved
+    monkeypatch.setenv("USE_GENERIC_PATH_FOR_HOSPITAL", "off")
+    with patch("backend.services.knowledge_service.get_active_agent", return_value=hosp):
+        assert agent_runner._is_hospital_agent(hosp) is True
+        assert prompts._is_non_hospital_profile() is False
+
+    # Flag ON -> unified generic pack path for hospital & clinic
+    monkeypatch.setenv("USE_GENERIC_PATH_FOR_HOSPITAL", "on")
+    with patch("backend.services.knowledge_service.get_active_agent", return_value=hosp):
+        assert agent_runner._is_hospital_agent(hosp) is False
+        assert prompts._is_non_hospital_profile() is True
+        p = prompts.build_appointment_prompt("en-IN", {"reason_for_call": "hours"}, directory="")
+        assert "Domain Rules (hospital):" in p
+        assert "## Voice Style" in p
+    with patch("backend.services.knowledge_service.get_active_agent", return_value=clinic):
+        assert agent_runner._is_hospital_agent(clinic) is False
+        assert prompts._is_non_hospital_profile() is True

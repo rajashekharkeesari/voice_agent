@@ -1427,10 +1427,32 @@ class _CustomToolTestBody(_BaseModel):
 
 
 @runner_app.get("/api/mcp/tools")
-async def api_list_mcp_tools(authorization: str | None = Header(default=None)):
-    """List live tools currently connected from the MCP server."""
-    _check_sessions_key(authorization)
+async def api_list_mcp_tools(
+    agent_id: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    """List live tools for the selected agent's domain pack (or all if no agent_id passed)."""
+    allowed_names: set[str] | None = None
+    if agent_id is not None:
+        user = current_user(authorization)
+        agent = _owned_agent_or_404(user, agent_id)
+        if agent.get("use_builtin_db") is False:
+            allowed_names = set()
+        else:
+            from backend.services.domain_pack import load_pack
+
+            pack_id = str(agent.get("domain_pack") or agent.get("business_type") or "service_desk").strip().lower()
+            try:
+                pack = load_pack(pack_id, int(agent.get("pack_version") or 1))
+                aliases = {"list_available_slots": "list_generic_slots"}
+                allowed_names = {aliases.get(n, n) for n in pack.enabled_tools}
+            except FileNotFoundError:
+                allowed_names = None
+    else:
+        _check_sessions_key(authorization)
+
     from backend.mcp_client.client import MCP_SERVER_URL, get_mcp_tools
+    from backend.services.tool_registry import HIDDEN_TENANT_ARGS
 
     try:
         tools = await get_mcp_tools()
@@ -1439,10 +1461,14 @@ async def api_list_mcp_tools(authorization: str | None = Header(default=None)):
 
     items = []
     for t in tools:
+        if allowed_names is not None and t.name not in allowed_names:
+            continue
         schema = getattr(t, "args_schema", None)
         props = []
         if schema is not None and hasattr(schema, "model_fields"):
             for fname, finfo in schema.model_fields.items():
+                if fname in HIDDEN_TENANT_ARGS:
+                    continue
                 props.append(
                     {
                         "name": fname,

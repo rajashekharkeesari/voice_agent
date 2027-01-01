@@ -112,10 +112,11 @@ export default function CustomToolsPanel({ agent }) {
   }, [loadTools]);
 
   useEffect(() => {
-    apiFetch("/api/mcp/tools")
+    const query = agent?.id ? `?agent_id=${agent.id}` : "";
+    apiFetch(`/api/mcp/tools${query}`)
       .then((data) => setMcpInfo({ ...data, loading: false }))
       .catch(() => setMcpInfo({ connected: false, server_url: "", tools: [], loading: false }));
-  }, []);
+  }, [agent?.id, agent?.use_builtin_db]);
 
   const applyPreset = (preset) => {
     setName(preset.name);

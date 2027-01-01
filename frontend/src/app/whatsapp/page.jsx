@@ -30,8 +30,8 @@ function storageKey(agentId) {
 function renderTemplate(tpl, vars) {
   return (tpl || "")
     .replaceAll("{{patient_name}}", vars.patient_name || "Raj Kumar")
-    .replaceAll("{{doctor_name}}", vars.doctor_name || "Dr. Arjun Mehta")
-    .replaceAll("{{hospital_name}}", vars.hospital_name || "Sunrise Hospital")
+    .replaceAll("{{doctor_name}}", vars.doctor_name || "Assigned Specialist")
+    .replaceAll("{{hospital_name}}", vars.hospital_name || "Your Business")
     .replaceAll("{{appointment_date}}", vars.appointment_date || "Friday at 10:00 AM");
 }
 
@@ -87,7 +87,7 @@ export default function WhatsAppPage() {
   const [testPhone, setTestPhone] = useState("");
   const [showSample, setShowSample] = useState(false);
   const [testPatient, setTestPatient] = useState("Raj Kumar");
-  const [testDoctor, setTestDoctor] = useState("Dr. Arjun Mehta");
+  const [testDoctor, setTestDoctor] = useState("Assigned Specialist");
   const [testDate, setTestDate] = useState("Friday at 10:00 AM");
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState(null);
@@ -253,7 +253,7 @@ export default function WhatsAppPage() {
       const rendered = renderTemplate(templates[activeTab], {
         patient_name: testPatient,
         doctor_name: testDoctor,
-        hospital_name: agent?.business_name || "Sunrise Hospital",
+        hospital_name: agent?.business_name || "Your Business",
         appointment_date: testDate,
       });
       const res = await apiFetch("/api/whatsapp/send", {
@@ -280,7 +280,7 @@ export default function WhatsAppPage() {
   const previewText = renderTemplate(templates[activeTab], {
     patient_name: testPatient,
     doctor_name: testDoctor,
-    hospital_name: agent?.business_name || "Sunrise Hospital",
+    hospital_name: agent?.business_name || "Your Business",
     appointment_date: testDate,
   });
 

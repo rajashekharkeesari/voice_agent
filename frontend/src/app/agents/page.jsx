@@ -428,25 +428,25 @@ export default function AgentsPage() {
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[#18222B]">
-                Hospital / business name
+                Business name
               </label>
               <input
                 className="input-field"
-                placeholder="Sunrise Hospital"
+                placeholder="Your business name"
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 required
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#18222B]">
                   Agent name
                 </label>
                 <input
                   className="input-field"
-                  placeholder="Mia"
+                  placeholder="e.g. Riya, Priya, Aarav"
                   value={agentName}
                   onChange={(e) => setAgentName(e.target.value)}
                   required
@@ -556,70 +556,72 @@ export default function AgentsPage() {
         </section>
 
         {/* Right column: Knowledge Base & Custom Tools (independent scroll) */}
-        <section className="flex flex-col p-5 lg:col-span-7 lg:min-h-0 lg:overflow-y-auto">
-          <div className="mb-4 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[#DCE3E8] pb-3">
-            <div className="flex gap-5">
-              <button
-                type="button"
-                onClick={() => setRightTab("kb")}
-                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  rightTab === "kb"
-                    ? "border-[#0F6E6E] text-[#0F6E6E]"
-                    : "border-transparent text-[#566573] hover:text-[#18222B]"
-                }`}
-              >
-                Knowledge base ({entries.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("tools")}
-                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  rightTab === "tools"
-                    ? "border-[#0F6E6E] text-[#0F6E6E]"
-                    : "border-transparent text-[#566573] hover:text-[#18222B]"
-                }`}
-              >
-                Tools &amp; webhooks
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("persona")}
-                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  rightTab === "persona"
-                    ? "border-[#0F6E6E] text-[#0F6E6E]"
-                    : "border-transparent text-[#566573] hover:text-[#18222B]"
-                }`}
-              >
-                Persona
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("data")}
-                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  rightTab === "data"
-                    ? "border-[#0F6E6E] text-[#0F6E6E]"
-                    : "border-transparent text-[#566573] hover:text-[#18222B]"
-                }`}
-              >
-                Business data
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab("channels")}
-                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
-                  rightTab === "channels"
-                    ? "border-[#0F6E6E] text-[#0F6E6E]"
-                    : "border-transparent text-[#566573] hover:text-[#18222B]"
-                }`}
-              >
-                Channels
-              </button>
+        <section className="flex flex-col p-4 sm:p-5 lg:col-span-7 lg:min-h-0 lg:overflow-y-auto">
+          <div className="mb-4 shrink-0 border-b border-[#DCE3E8]">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 gap-4 overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setRightTab("kb")}
+                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                    rightTab === "kb"
+                      ? "border-[#0F6E6E] text-[#0F6E6E]"
+                      : "border-transparent text-[#566573] hover:text-[#18222B]"
+                  }`}
+                >
+                  Knowledge ({entries.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab("tools")}
+                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                    rightTab === "tools"
+                      ? "border-[#0F6E6E] text-[#0F6E6E]"
+                      : "border-transparent text-[#566573] hover:text-[#18222B]"
+                  }`}
+                >
+                  Tools
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab("persona")}
+                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                    rightTab === "persona"
+                      ? "border-[#0F6E6E] text-[#0F6E6E]"
+                      : "border-transparent text-[#566573] hover:text-[#18222B]"
+                  }`}
+                >
+                  Persona
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab("data")}
+                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                    rightTab === "data"
+                      ? "border-[#0F6E6E] text-[#0F6E6E]"
+                      : "border-transparent text-[#566573] hover:text-[#18222B]"
+                  }`}
+                >
+                  Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTab("channels")}
+                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
+                    rightTab === "channels"
+                      ? "border-[#0F6E6E] text-[#0F6E6E]"
+                      : "border-transparent text-[#566573] hover:text-[#18222B]"
+                  }`}
+                >
+                  Channels
+                </button>
+              </div>
+              <span className="truncate pb-2 text-xs text-[#566573] sm:shrink-0">
+                {selectedAgent
+                  ? `${selectedAgent.agent_name} · ${selectedAgent.business_name}`
+                  : "No agent selected"}
+              </span>
             </div>
-            <span className="text-xs text-[#566573]">
-              {selectedAgent
-                ? `${selectedAgent.agent_name} · ${selectedAgent.business_name}`
-                : "No agent selected"}
-            </span>
           </div>
 
           {rightTab === "tools" ? (

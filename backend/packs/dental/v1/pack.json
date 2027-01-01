@@ -144,7 +144,7 @@
       ]
     },
     {
-      "name": "choose_time",
+      "name": "choose",
       "capabilities": [
         "availability",
         "search"
