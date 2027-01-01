@@ -123,7 +123,8 @@ _APPOINTMENT_FLOWS = """
   doctor_id, appointment_date="YYYY-MM-DD", slot_id).
 - reschedule: identify -> pick upcoming appointment -> new date -> list_available_slots -> pick time -> confirm -> reschedule_appointment(appointment_id, new_slot_id,
   new_appointment_date="YYYY-MM-DD").
-- cancel: identify -> pick upcoming appointment -> confirm -> cancel_appointment(appointment_id). To cancel ALL upcoming appointments after confirmation, call cancel_all_appointments(patient_id).
+- cancel: identify -> read out upcoming appointments (doctor, day, time) -> pick one -> confirm -> cancel_appointment(appointment_id). To cancel ALL upcoming appointments after confirmation, call cancel_all_appointments(patient_id).
+- Always list the available options (upcoming appointments, free times, doctors, or services) before asking the caller to choose one.
 - Copy slot_id from "free times just offered" and appointment_id from "upcoming appointments". Never guess IDs.
 - Confirm only right before the final step: read back doctor, day, and time in one sentence and ask "Shall I book it?" (or "...move it?" / "...cancel it?"). A time they pick is not a yes. Never ask for confirmation
   before looking up a patient, appointments or free times. Call the tool immediately once the caller agrees in any language.
@@ -322,8 +323,14 @@ def _compose(role: str, *blocks: str, call_state, language: str, directory: str)
                 f"service={vocab['service']}, booking={vocab['booking']}, contact={vocab['contact']}.\n"
             )
             flow_block = f"\n## Business flow\n{tpl['flow_prompt']}\n"
+            list_first_rule = (
+                "\n## Always list options before asking to choose\n"
+                "- Before asking which booking to cancel or reschedule, call get_contact_bookings and read out the upcoming bookings (resource, date, time).\n"
+                "- Before asking which slot, service, or resource the caller wants, call list_generic_slots / list_services / list_resources and read out up to 3 options with times or prices.\n"
+                "- If the caller asks for listings/properties/items without specifying a filter, call search_catalog immediately with empty filters and read out up to 3 items (title, locality, price) right away.\n"
+            )
             style_block = f"\n{build_style_block(persona)}\n"
-            return "".join((_persona_block(), _VOICE_RULES, vocab_line, flow_block, style_block, f"\n{guardrail_block}\n"))
+            return "".join((_persona_block(), _VOICE_RULES, vocab_line, flow_block, list_first_rule, style_block, f"\n{guardrail_block}\n"))
 
         static_prefix = get_or_build_static_prefix(agent_id, _build_static_prefix)
 
