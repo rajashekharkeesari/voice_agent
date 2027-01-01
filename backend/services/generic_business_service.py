@@ -86,16 +86,18 @@ class GenericBusinessService:
         }
 
     def list_categories(self) -> dict:
-        rows = (
-            self.db.query(Category)
-            .filter(Category.owner_id == self.owner_id)
-            .order_by(Category.name)
-            .all()
-        )
+        q = self.db.query(Category).filter(Category.owner_id == self.owner_id)
+        biz = self._business()
+        if self.agent_id is not None and biz is not None:
+            q = q.filter(Category.business_id == biz.id)
+        rows = q.order_by(Category.name).all()
         return {"success": True, "categories": [{"id": r.id, "name": r.name} for r in rows]}
 
     def list_resources(self, category: str = "") -> dict:
         q = self.db.query(Resource).filter(Resource.owner_id == self.owner_id)
+        biz = self._business()
+        if self.agent_id is not None and biz is not None:
+            q = q.filter(Resource.business_id == biz.id)
         if category:
             cat_ids = [
                 c.id
@@ -318,6 +320,8 @@ class GenericBusinessService:
     def search_catalog(self, query: str = "", locality: str = "", category: str = "", max_price: float | None = None) -> dict:
         """Search tenant catalog (e.g. real estate listings); returns at most 3 results."""
         q = self.db.query(CatalogItem).filter(CatalogItem.owner_id == self.owner_id)
+        if self.agent_id is not None:
+            q = q.filter(CatalogItem.agent_id == self.agent_id)
         if locality:
             q = q.filter(CatalogItem.locality.ilike(f"%{locality.strip()}%"))
         if category:

@@ -473,9 +473,9 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
 
         ctx = current_call_context.get()
         if "owner_id" in arguments or "owner_id" in raw_fields:
-            arguments["owner_id"] = ctx.owner_id if ctx else None
+            arguments["owner_id"] = int(ctx.owner_id) if (ctx and ctx.owner_id) else 0
         if "agent_id" in arguments or "agent_id" in raw_fields:
-            arguments["agent_id"] = ctx.agent_id if ctx else None
+            arguments["agent_id"] = int(ctx.agent_id) if (ctx and ctx.agent_id) else 0
         if question_watch is not None and question_watch.asked:
             # The model asked the caller something in this turn: their answer comes first.
             record_tool(tool.name, 0, ok=False, arguments=arguments)

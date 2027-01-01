@@ -12,17 +12,18 @@ from backend.db.connection import get_session
 from backend.services.generic_business_service import GenericBusinessService
 
 
-def _svc(owner_id: int | None, agent_id: int | None = None):
-    if owner_id is None:
+def _svc(owner_id: int = 0, agent_id: int = 0):
+    if not owner_id or int(owner_id) <= 0:
         return None, {"success": False, "message": "Missing tenant context (owner_id)."}
-    return (owner_id, agent_id), None
+    aid = int(agent_id) if agent_id and int(agent_id) > 0 else None
+    return (int(owner_id), aid), None
 
 
 def register_generic_tools(mcp) -> None:
     """Register generic vertical-neutral MCP tools onto the FastMCP server."""
 
     @mcp.tool()
-    def get_business_info(owner_id: int | None = None, agent_id: int | None = None):
+    def get_business_info(owner_id: int = 0, agent_id: int = 0):
         """Get business hours, closures, and general info for the active business."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -31,7 +32,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).get_business_info()
 
     @mcp.tool()
-    def list_categories(owner_id: int | None = None, agent_id: int | None = None):
+    def list_categories(owner_id: int = 0, agent_id: int = 0):
         """List categories (departments, service groups, or property types)."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -40,7 +41,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).list_categories()
 
     @mcp.tool()
-    def list_resources(category: str = "", owner_id: int | None = None, agent_id: int | None = None):
+    def list_resources(category: str = "", owner_id: int = 0, agent_id: int = 0):
         """List resources (doctors, stylists, technicians, or listings)."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -49,7 +50,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).list_resources(category)
 
     @mcp.tool()
-    def find_resource(name: str, owner_id: int | None = None, agent_id: int | None = None):
+    def find_resource(name: str, owner_id: int = 0, agent_id: int = 0):
         """Find a resource by name."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -58,7 +59,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).find_resource(name)
 
     @mcp.tool()
-    def list_services(category: str = "", owner_id: int | None = None, agent_id: int | None = None):
+    def list_services(category: str = "", owner_id: int = 0, agent_id: int = 0):
         """List bookable services with duration and price."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -67,7 +68,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).list_services(category)
 
     @mcp.tool()
-    def list_generic_slots(resource_id: int, date: str, owner_id: int | None = None, agent_id: int | None = None):
+    def list_generic_slots(resource_id: int, date: str, owner_id: int = 0, agent_id: int = 0):
         """List available slots for a resource on a YYYY-MM-DD date."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -80,7 +81,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).list_available_slots(resource_id, day)
 
     @mcp.tool()
-    def identify_contact(phone_number: str, name: str = "", owner_id: int | None = None, agent_id: int | None = None):
+    def identify_contact(phone_number: str, name: str = "", owner_id: int = 0, agent_id: int = 0):
         """Identify a returning contact (patient, client, or lead) by phone number (and optional name)."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -91,7 +92,7 @@ def register_generic_tools(mcp) -> None:
             )
 
     @mcp.tool()
-    def register_contact(phone_number: str, name: str = "", owner_id: int | None = None, agent_id: int | None = None):
+    def register_contact(phone_number: str, name: str = "", owner_id: int = 0, agent_id: int = 0):
         """Register a new contact (patient, client, or lead)."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -100,7 +101,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).register_contact(phone_number, name)
 
     @mcp.tool()
-    def get_contact_bookings(contact_id: int, owner_id: int | None = None, agent_id: int | None = None):
+    def get_contact_bookings(contact_id: int, owner_id: int = 0, agent_id: int = 0):
         """List upcoming bookings for an owned contact."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -114,8 +115,8 @@ def register_generic_tools(mcp) -> None:
         resource_id: int,
         slot_id: int,
         booking_date: str,
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Create a booking (appointment, session, or site visit) after caller confirmation."""
         ctx, err = _svc(owner_id, agent_id)
@@ -135,8 +136,8 @@ def register_generic_tools(mcp) -> None:
         booking_id: int,
         new_slot_id: int,
         new_booking_date: str,
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Move an owned booking to a new slot."""
         ctx, err = _svc(owner_id, agent_id)
@@ -152,7 +153,7 @@ def register_generic_tools(mcp) -> None:
             )
 
     @mcp.tool()
-    def cancel_booking(booking_id: int, owner_id: int | None = None, agent_id: int | None = None):
+    def cancel_booking(booking_id: int, owner_id: int = 0, agent_id: int = 0):
         """Cancel an owned booking."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -161,7 +162,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).cancel_booking(booking_id)
 
     @mcp.tool()
-    def cancel_all_bookings(contact_id: int, owner_id: int | None = None, agent_id: int | None = None):
+    def cancel_all_bookings(contact_id: int, owner_id: int = 0, agent_id: int = 0):
         """Cancel all upcoming bookings for an owned contact."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -174,9 +175,9 @@ def register_generic_tools(mcp) -> None:
         query: str = "",
         locality: str = "",
         category: str = "",
-        max_price: float | None = None,
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        max_price: float = 0.0,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Search tenant catalog (real estate listings, tests, or support items); returns at most 3."""
         ctx, err = _svc(owner_id, agent_id)
@@ -184,7 +185,7 @@ def register_generic_tools(mcp) -> None:
             return err
         with get_session() as db:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).search_catalog(
-                query=query, locality=locality, category=category, max_price=max_price
+                query=query, locality=locality, category=category, max_price=(max_price if max_price > 0 else None)
             )
 
     @mcp.tool()
@@ -193,8 +194,8 @@ def register_generic_tools(mcp) -> None:
         phone_number: str,
         reason: str = "",
         preferred_time: str = "",
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Create a callback or support ticket for the caller."""
         ctx, err = _svc(owner_id, agent_id)
@@ -206,7 +207,7 @@ def register_generic_tools(mcp) -> None:
             )
 
     @mcp.tool()
-    def check_open_now(owner_id: int | None = None, agent_id: int | None = None):
+    def check_open_now(owner_id: int = 0, agent_id: int = 0):
         """Check whether the business is open right now based on hours, closures, and timezone."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -215,7 +216,7 @@ def register_generic_tools(mcp) -> None:
             return GenericBusinessService(db, owner_id=ctx[0], agent_id=ctx[1]).check_open_now()
 
     @mcp.tool()
-    def get_booking_details(booking_id: int, owner_id: int | None = None, agent_id: int | None = None):
+    def get_booking_details(booking_id: int, owner_id: int = 0, agent_id: int = 0):
         """Get status and details for a single owned booking."""
         ctx, err = _svc(owner_id, agent_id)
         if err:
@@ -228,8 +229,8 @@ def register_generic_tools(mcp) -> None:
         contact_id: int,
         name: str = "",
         notes: str = "",
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Update an owned contact's name or notes."""
         ctx, err = _svc(owner_id, agent_id)
@@ -244,8 +245,8 @@ def register_generic_tools(mcp) -> None:
         phone_number: str,
         preferred_date: str = "",
         resource_name: str = "",
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Add the caller to the waitlist when requested slots are full."""
         ctx, err = _svc(owner_id, agent_id)
@@ -260,8 +261,8 @@ def register_generic_tools(mcp) -> None:
     def send_whatsapp_message(
         phone_number: str,
         message: str,
-        owner_id: int | None = None,
-        agent_id: int | None = None,
+        owner_id: int = 0,
+        agent_id: int = 0,
     ):
         """Send a short WhatsApp follow-up message (directions, summary, or link) to the caller."""
         _, err = _svc(owner_id, agent_id)
