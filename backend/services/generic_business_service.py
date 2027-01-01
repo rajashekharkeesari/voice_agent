@@ -117,7 +117,11 @@ class GenericBusinessService:
 
     def find_resource(self, name: str) -> dict:
         target = skeleton(name)
-        rows = self.db.query(Resource).filter(Resource.owner_id == self.owner_id).all()
+        q = self.db.query(Resource).filter(Resource.owner_id == self.owner_id)
+        biz = self._business()
+        if self.agent_id is not None and biz is not None:
+            q = q.filter(Resource.business_id == biz.id)
+        rows = q.all()
         matches = [
             {"id": r.id, "name": r.name, "category_id": r.category_id}
             for r in rows
@@ -127,6 +131,9 @@ class GenericBusinessService:
 
     def list_services(self, category: str = "") -> dict:
         q = self.db.query(Service).filter(Service.owner_id == self.owner_id)
+        biz = self._business()
+        if self.agent_id is not None and biz is not None:
+            q = q.filter(Service.business_id == biz.id)
         if category:
             cat_ids = [
                 c.id

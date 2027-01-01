@@ -227,23 +227,23 @@ def seed_all_domain_agents(
                     price=float(sdef.get("price", 0.0)),
                 ))
 
-        # Slots (3 upcoming days for booking packs)
+        # Slots (3 upcoming days for every resource of booking packs, idempotent per resource)
         if pack.has_bookings and res_map:
-            if db.query(Slot).filter(Slot.owner_id == owner.id, Slot.business_id == biz.id).count() == 0:
-                first_res = next(iter(res_map.values()))
-                for offset in range(3):
-                    sday = base_day + timedelta(days=offset)
-                    for st, en in _DEFAULT_SLOT_TIMES:
-                        db.add(Slot(
-                            owner_id=owner.id,
-                            business_id=biz.id,
-                            resource_id=first_res.id,
-                            date=sday,
-                            start_time=st,
-                            end_time=en,
-                            status="available",
-                            capacity=1,
-                        ))
+            for res in res_map.values():
+                if db.query(Slot).filter(Slot.owner_id == owner.id, Slot.resource_id == res.id).count() == 0:
+                    for offset in range(3):
+                        sday = base_day + timedelta(days=offset)
+                        for st, en in _DEFAULT_SLOT_TIMES:
+                            db.add(Slot(
+                                owner_id=owner.id,
+                                business_id=biz.id,
+                                resource_id=res.id,
+                                date=sday,
+                                start_time=st,
+                                end_time=en,
+                                status="available",
+                                capacity=1,
+                            ))
 
         # Catalog items
         existing_cat_items = {c.title for c in db.query(CatalogItem).filter(CatalogItem.owner_id == owner.id, CatalogItem.business_id == biz.id).all()}
