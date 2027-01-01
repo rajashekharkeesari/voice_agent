@@ -1125,6 +1125,51 @@ def api_delete_resource(agent_id: int, resource_id: int, authorization: str | No
     return {"deleted": True}
 
 
+class _ResourceLeaveBody(_BaseModel):
+    start_date: str  # YYYY-MM-DD
+    end_date: str = ""  # defaults to start_date
+
+
+@runner_app.post("/api/agents/{agent_id}/resources/{resource_id}/leave")
+def api_mark_resource_leave(
+    agent_id: int,
+    resource_id: int,
+    body: _ResourceLeaveBody,
+    authorization: str | None = Header(default=None),
+):
+    """Block all available slots for an owned resource across a date range."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
+    from datetime import datetime as _dt
+    from backend.models.business import Resource, Slot
+
+    try:
+        start = _dt.strptime(body.start_date.strip(), "%Y-%m-%d").date()
+        end = _dt.strptime((body.end_date or body.start_date).strip(), "%Y-%m-%d").date()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Use YYYY-MM-DD dates") from error
+    if end < start:
+        raise HTTPException(status_code=400, detail="end_date cannot be before start_date")
+
+    with get_session() as db:
+        res = db.get(Resource, resource_id)
+        if res is None or res.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Resource not found")
+        blocked = (
+            db.query(Slot)
+            .filter(
+                Slot.owner_id == user["id"],
+                Slot.resource_id == res.id,
+                Slot.date >= start,
+                Slot.date <= end,
+                Slot.status == "available",
+            )
+            .update({Slot.status: "blocked"})
+        )
+        db.commit()
+    return {"blocked_slots": blocked, "start_date": start.isoformat(), "end_date": end.isoformat()}
+
+
 @runner_app.get("/api/agents/{agent_id}/services")
 def api_list_services(agent_id: int, authorization: str | None = Header(default=None)):
     user = current_user(authorization)

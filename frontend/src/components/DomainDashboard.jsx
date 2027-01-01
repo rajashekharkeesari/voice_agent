@@ -1,46 +1,172 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { PhoneCall, Settings2 } from "lucide-react";
+import { CalendarOff, PhoneCall, Plus, Settings2, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ToastProvider";
 
 const DOMAIN_LABELS = {
-  salon: { resource: "Stylists", service: "Treatments", booking: "Bookings", catalog: "Products", subtitle: "Hair, skin & grooming schedule" },
-  real_estate: { resource: "Agents", service: "Viewings", booking: "Site Visits", catalog: "Property Listings", subtitle: "Listings, site visits & buyer callbacks" },
-  dental: { resource: "Dentists", service: "Treatments", booking: "Appointments", catalog: "Catalog", subtitle: "Dental chairs, treatments & bookings" },
-  diagnostic_lab: { resource: "Collection Bays", service: "Packages", booking: "Test Bookings", catalog: "Lab Tests", subtitle: "Test catalog, fasting slots & reports" },
-  customer_support: { resource: "Specialists", service: "Topics", booking: "Tickets", catalog: "Help Articles", subtitle: "Policies, FAQs & callback requests" },
-  service_desk: { resource: "Specialists", service: "Services", booking: "Requests", catalog: "Resources", subtitle: "Service intake, tickets & callbacks" },
-  generic: { resource: "Specialists", service: "Services", booking: "Requests", catalog: "Catalog", subtitle: "Business overview & requests" },
+  salon: { resource: "Stylists", resOne: "Stylist", service: "Treatments", booking: "Bookings", catalog: "Products", catOne: "Product", subtitle: "Hair, skin & grooming schedule" },
+  real_estate: { resource: "Agents", resOne: "Agent", service: "Viewings", booking: "Site Visits", catalog: "Property Listings", catOne: "Listing", subtitle: "Listings, site visits & buyer callbacks" },
+  dental: { resource: "Dentists", resOne: "Dentist", service: "Treatments", booking: "Appointments", catalog: "Catalog", catOne: "Item", subtitle: "Dental chairs, treatments & bookings" },
+  diagnostic_lab: { resource: "Collection Bays", resOne: "Bay", service: "Packages", booking: "Test Bookings", catalog: "Lab Tests", catOne: "Lab Test", subtitle: "Test catalog, fasting slots & reports" },
+  customer_support: { resource: "Specialists", resOne: "Specialist", service: "Topics", booking: "Tickets", catalog: "Help Articles", catOne: "Article", subtitle: "Policies, FAQs & callback requests" },
+  service_desk: { resource: "Specialists", resOne: "Specialist", service: "Services", booking: "Requests", catalog: "Resources", catOne: "Item", subtitle: "Service intake, tickets & callbacks" },
+  generic: { resource: "Specialists", resOne: "Specialist", service: "Services", booking: "Requests", catalog: "Catalog", catOne: "Item", subtitle: "Business overview & requests" },
 };
 
 export default function DomainDashboard({ agent }) {
+  const { toast } = useToast();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [panel, setPanel] = useState(null); // null | "resource" | "catalog" | "slot" | "leave" | "kb"
+
+  // Inline forms
+  const [resName, setResName] = useState("");
+  const [catTitle, setCatTitle] = useState("");
+  const [catLocality, setCatLocality] = useState("");
+  const [catCategory, setCatCategory] = useState("");
+  const [catPrice, setCatPrice] = useState("");
+  const [catDesc, setCatDesc] = useState("");
+  const [slotResId, setSlotResId] = useState("");
+  const [slotDate, setSlotDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [slotStart, setSlotStart] = useState("10:00");
+  const [slotEnd, setSlotEnd] = useState("10:30");
+  const [leaveResId, setLeaveResId] = useState("");
+  const [leaveStart, setLeaveStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaveEnd, setLeaveEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [kbTitle, setKbTitle] = useState("");
+  const [kbCategory, setKbCategory] = useState("faq");
+  const [kbContent, setKbContent] = useState("");
 
   const pack = (agent?.domain_pack || agent?.business_type || "generic").toLowerCase();
   const labels = DOMAIN_LABELS[pack] || DOMAIN_LABELS.generic;
+  const isSupport = pack === "customer_support";
+  const hasCatalog = pack === "real_estate" || pack === "diagnostic_lab" || pack === "customer_support" || (data?.catalog?.length > 0);
+
+  const load = useCallback(async () => {
+    if (!agent?.id) return;
+    try {
+      const d = await apiFetch(`/api/agents/${agent.id}/dashboard`);
+      setData(d);
+      if (d?.resources?.length) {
+        setSlotResId((prev) => prev || String(d.resources[0].id));
+        setLeaveResId((prev) => prev || String(d.resources[0].id));
+      }
+    } catch {
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [agent?.id]);
 
   useEffect(() => {
-    if (!agent?.id) return;
     setLoading(true);
-    apiFetch(`/api/agents/${agent.id}/dashboard`)
-      .then((d) => setData(d))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [agent?.id]);
+    setPanel(null);
+    load();
+  }, [load]);
+
+  const addResource = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/agents/${agent.id}/resources`, {
+        method: "POST",
+        body: JSON.stringify({ name: resName, resource_type: pack === "real_estate" ? "listing" : "staff" }),
+      });
+      setResName("");
+      setPanel(null);
+      toast(`${labels.resOne} added.`, "success");
+      await load();
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const addCatalog = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/agents/${agent.id}/catalog`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: catTitle,
+          locality: catLocality,
+          category: catCategory,
+          price: Number(catPrice) || 0,
+          description: catDesc,
+        }),
+      });
+      setCatTitle(""); setCatLocality(""); setCatCategory(""); setCatPrice(""); setCatDesc("");
+      setPanel(null);
+      toast(`${labels.catOne} added.`, "success");
+      await load();
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const addSlot = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/agents/${agent.id}/slots`, {
+        method: "POST",
+        body: JSON.stringify({ resource_id: Number(slotResId), date: slotDate, start_time: slotStart, end_time: slotEnd }),
+      });
+      setPanel(null);
+      toast("Slot added.", "success");
+      await load();
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const markLeave = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch(`/api/agents/${agent.id}/resources/${leaveResId}/leave`, {
+        method: "POST",
+        body: JSON.stringify({ start_date: leaveStart, end_date: leaveEnd }),
+      });
+      setPanel(null);
+      toast(`Leave saved (${res.blocked_slots} slots blocked).`, "success");
+      await load();
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const addKb = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/agents/${agent.id}/knowledge`, {
+        method: "POST",
+        body: JSON.stringify({ title: kbTitle, category: kbCategory, content: kbContent }),
+      });
+      setKbTitle(""); setKbContent("");
+      setPanel(null);
+      toast("Knowledge entry saved.", "success");
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const delItem = async (kind, id) => {
+    try {
+      await apiFetch(`/api/agents/${agent.id}/${kind}/${id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      toast(`Delete failed: ${err.message}`, "error");
+    }
+  };
 
   if (loading) {
     return <p className="py-16 text-center text-sm text-[#566573]">Loading {agent?.business_name} dashboard…</p>;
   }
 
   const stats = data?.stats || {};
-  const isSupport = pack === "customer_support";
-  const hasCatalog = pack === "real_estate" || pack === "diagnostic_lab" || pack === "customer_support" || (data?.catalog?.length > 0);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6">
+    <div className="space-y-5 p-4 sm:p-6">
       <div className="flex flex-col gap-3 border-b border-[#DCE3E8] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -53,13 +179,110 @@ export default function DomainDashboard({ agent }) {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/agents" className="btn-secondary inline-flex items-center gap-1.5 text-xs">
-            <Settings2 className="h-3.5 w-3.5" /> Manage Data &amp; Tools
+            <Settings2 className="h-3.5 w-3.5" /> Full Settings
           </Link>
           <Link href="/call" className="btn-primary inline-flex items-center gap-1.5 text-xs">
             <PhoneCall className="h-3.5 w-3.5" /> Test Call {agent.agent_name}
           </Link>
         </div>
       </div>
+
+      {/* Quick actions bar */}
+      <div className="flex flex-wrap gap-2">
+        {hasCatalog ? (
+          <button type="button" onClick={() => setPanel(panel === "catalog" ? null : "catalog")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+            <Plus className="h-3.5 w-3.5" /> Add {labels.catOne}
+          </button>
+        ) : (
+          <button type="button" onClick={() => setPanel(panel === "resource" ? null : "resource")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+            <Plus className="h-3.5 w-3.5" /> Add {labels.resOne}
+          </button>
+        )}
+        {!isSupport && (
+          <>
+            <button type="button" onClick={() => setPanel(panel === "slot" ? null : "slot")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+              <Plus className="h-3.5 w-3.5" /> Add Slot
+            </button>
+            <button type="button" onClick={() => setPanel(panel === "leave" ? null : "leave")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+              <CalendarOff className="h-3.5 w-3.5" /> Mark Leave
+            </button>
+          </>
+        )}
+        <button type="button" onClick={() => setPanel(panel === "kb" ? null : "kb")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+          <Plus className="h-3.5 w-3.5" /> Add KB
+        </button>
+      </div>
+
+      {/* Inline forms */}
+      {panel && (
+        <div className="rounded-lg border border-[#B8DADA] bg-[#F7FAFA] p-4">
+          <div className="mb-3 flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#18222B]">
+              {panel === "resource" && `Add new ${labels.resOne}`}
+              {panel === "catalog" && `Add new ${labels.catOne}`}
+              {panel === "slot" && "Add available slot"}
+              {panel === "leave" && `Mark ${labels.resOne} leave`}
+              {panel === "kb" && "Add knowledge base entry"}
+            </span>
+            <button type="button" onClick={() => setPanel(null)} className="text-[#566573] hover:text-[#18222B]">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {panel === "resource" && (
+            <form onSubmit={addResource} className="flex flex-col gap-2 sm:flex-row">
+              <input className="input-field flex-1" placeholder={`${labels.resOne} name`} value={resName} onChange={(e) => setResName(e.target.value)} required />
+              <button type="submit" className="btn-primary text-xs">Save</button>
+            </form>
+          )}
+          {panel === "catalog" && (
+            <form onSubmit={addCatalog} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input className="input-field sm:col-span-2" placeholder={`${labels.catOne} title`} value={catTitle} onChange={(e) => setCatTitle(e.target.value)} required />
+              <input type="number" className="input-field" placeholder="Price (₹)" value={catPrice} onChange={(e) => setCatPrice(e.target.value)} />
+              <input className="input-field" placeholder="Locality / group" value={catLocality} onChange={(e) => setCatLocality(e.target.value)} />
+              <input className="input-field" placeholder="Category" value={catCategory} onChange={(e) => setCatCategory(e.target.value)} />
+              <input className="input-field" placeholder="Short description" value={catDesc} onChange={(e) => setCatDesc(e.target.value)} />
+              <button type="submit" className="btn-primary text-xs sm:col-span-3 sm:w-32">Save {labels.catOne}</button>
+            </form>
+          )}
+          {panel === "slot" && (
+            <form onSubmit={addSlot} className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+              <select className="input-field" value={slotResId} onChange={(e) => setSlotResId(e.target.value)} required>
+                {(data?.resources || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <input type="date" className="input-field" value={slotDate} onChange={(e) => setSlotDate(e.target.value)} required />
+              <input type="time" className="input-field" value={slotStart} onChange={(e) => setSlotStart(e.target.value)} required />
+              <input type="time" className="input-field" value={slotEnd} onChange={(e) => setSlotEnd(e.target.value)} required />
+              <button type="submit" className="btn-primary text-xs">Add slot</button>
+            </form>
+          )}
+          {panel === "leave" && (
+            <form onSubmit={markLeave} className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+              <select className="input-field" value={leaveResId} onChange={(e) => setLeaveResId(e.target.value)} required>
+                {(data?.resources || []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+              <input type="date" className="input-field" value={leaveStart} onChange={(e) => setLeaveStart(e.target.value)} required />
+              <input type="date" className="input-field" value={leaveEnd} onChange={(e) => setLeaveEnd(e.target.value)} required />
+              <button type="submit" className="btn-primary text-xs">Block slots</button>
+            </form>
+          )}
+          {panel === "kb" && (
+            <form onSubmit={addKb} className="space-y-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <input className="input-field sm:col-span-2" placeholder="Title (e.g. Parking, Cancellation)" value={kbTitle} onChange={(e) => setKbTitle(e.target.value)} required />
+                <select className="input-field" value={kbCategory} onChange={(e) => setKbCategory(e.target.value)}>
+                  <option value="faq">FAQ</option>
+                  <option value="policy">Policy</option>
+                  <option value="pricing">Pricing</option>
+                  <option value="directions">Directions</option>
+                </select>
+              </div>
+              <textarea rows={2} className="input-field" placeholder="Answer or policy text…" value={kbContent} onChange={(e) => setKbContent(e.target.value)} required />
+              <button type="submit" className="btn-primary text-xs">Save entry</button>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -86,19 +309,20 @@ export default function DomainDashboard({ agent }) {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Catalog OR Resources */}
         <section className="rounded-lg border border-[#DCE3E8] bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-[#18222B]">
-            {hasCatalog ? labels.catalog : labels.resource}
-          </h2>
+          <h2 className="mb-3 text-sm font-semibold text-[#18222B]">{hasCatalog ? labels.catalog : labels.resource}</h2>
           {hasCatalog ? (
             data?.catalog?.length ? (
               <div className="space-y-2">
                 {data.catalog.map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E6ECEF] bg-[#F8FAFB] px-3 py-2 text-xs">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-medium text-[#18222B]">{item.title}</div>
                       <div className="text-[#566573]">{[item.locality, item.category].filter(Boolean).join(" · ")}</div>
                     </div>
-                    {item.price > 0 && <span className="font-semibold text-[#0F6E6E]">₹{Number(item.price).toLocaleString("en-IN")}</span>}
+                    <div className="flex items-center gap-2">
+                      {item.price > 0 && <span className="font-semibold text-[#0F6E6E]">₹{Number(item.price).toLocaleString("en-IN")}</span>}
+                      <button type="button" onClick={() => delItem("catalog", item.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -106,9 +330,12 @@ export default function DomainDashboard({ agent }) {
           ) : data?.resources?.length ? (
             <div className="space-y-2">
               {data.resources.map((r) => (
-                <div key={r.id} className="flex items-center justify-between rounded border border-[#E6ECEF] bg-[#F8FAFB] px-3 py-2 text-xs">
+                <div key={r.id} className="flex items-center justify-between gap-2 rounded border border-[#E6ECEF] bg-[#F8FAFB] px-3 py-2 text-xs">
                   <span className="font-medium text-[#18222B]">{r.name}</span>
-                  <span className="text-[#0F6E6E]">{r.available_slots} free slots</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[#0F6E6E]">{r.available_slots} free slots</span>
+                    <button type="button" onClick={() => delItem("resources", r.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -117,9 +344,7 @@ export default function DomainDashboard({ agent }) {
 
         {/* Services OR Callbacks */}
         <section className="rounded-lg border border-[#DCE3E8] bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-[#18222B]">
-            {isSupport ? "Callbacks & Escalations" : labels.service}
-          </h2>
+          <h2 className="mb-3 text-sm font-semibold text-[#18222B]">{isSupport ? "Callbacks & Escalations" : labels.service}</h2>
           {isSupport ? (
             data?.callbacks?.length ? (
               <div className="space-y-2">
@@ -134,46 +359,18 @@ export default function DomainDashboard({ agent }) {
           ) : data?.services?.length ? (
             <div className="space-y-2">
               {data.services.map((s) => (
-                <div key={s.id} className="flex items-center justify-between rounded border border-[#E6ECEF] bg-[#F8FAFB] px-3 py-2 text-xs">
+                <div key={s.id} className="flex items-center justify-between gap-2 rounded border border-[#E6ECEF] bg-[#F8FAFB] px-3 py-2 text-xs">
                   <span className="font-medium text-[#18222B]">{s.name} <span className="text-[#566573]">· {s.duration_minutes}m</span></span>
-                  <span className="font-semibold text-[#0F6E6E]">₹{Number(s.price).toLocaleString("en-IN")}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[#0F6E6E]">₹{Number(s.price).toLocaleString("en-IN")}</span>
+                    <button type="button" onClick={() => delItem("services", s.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
                 </div>
               ))}
             </div>
           ) : <p className="text-xs text-[#566573]">No {labels.service.toLowerCase()} added yet.</p>}
         </section>
       </div>
-
-      {/* Recent Bookings (for booking domains) */}
-      {!isSupport && (
-        <section className="rounded-lg border border-[#DCE3E8] bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-[#18222B]">Recent {labels.booking}</h2>
-          {data?.bookings?.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#DCE3E8] text-[#566573]">
-                  <tr>
-                    <th className="py-2 pr-3">Caller</th>
-                    <th className="py-2 pr-3">{labels.resource}</th>
-                    <th className="py-2 pr-3">Date</th>
-                    <th className="py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.bookings.map((b) => (
-                    <tr key={b.id} className="border-b border-[#F0F4F6]">
-                      <td className="py-2 pr-3 font-medium text-[#18222B]">{b.contact_name}</td>
-                      <td className="py-2 pr-3 text-[#566573]">{b.resource_name}</td>
-                      <td className="py-2 pr-3 text-[#566573]">{(b.booking_date || "").slice(0, 16).replace("T", " ")}</td>
-                      <td className="py-2 text-[#0F6E6E]">{b.status}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <p className="text-xs text-[#566573]">No {labels.booking.toLowerCase()} yet.</p>}
-        </section>
-      )}
     </div>
   );
 }
