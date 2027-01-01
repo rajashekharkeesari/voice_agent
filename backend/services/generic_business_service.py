@@ -211,6 +211,89 @@ class GenericBusinessService:
             ],
         }
 
+    def _contact_payload(self, c: Contact) -> dict:
+        from backend.models.caller_profile import CallerProfile
+
+        payload = {"id": c.id, "name": c.name, "phone_number": c.phone_number}
+        prof = (
+            self.db.query(CallerProfile)
+            .filter(CallerProfile.owner_id == self.owner_id, CallerProfile.phone_number == c.phone_number)
+            .first()
+        )
+        if prof is not None:
+            try:
+                last_slots = json.loads(prof.last_slots_json or "{}")
+                if not isinstance(last_slots, dict):
+                    last_slots = {}
+            except (TypeError, ValueError):
+                last_slots = {}
+            payload["last_profile"] = {
+                "last_language": prof.last_language or "",
+                "last_call_type": prof.last_call_type or "",
+                "last_resource_name": prof.last_resource_name or "",
+                "last_booking_status": prof.last_booking_status or "",
+                "last_slots": last_slots,
+                "last_seen_at": prof.last_seen_at or "",
+            }
+        return payload
+
+    def save_caller_profile(self, *, contact_id: int | None = None, phone_number: str = "", profile: dict) -> bool:
+        """Persist compact end-of-call preferences/history in the dedicated caller_profiles table."""
+        from backend.models.caller_profile import CallerProfile
+
+        if not profile:
+            return False
+        digits = normalize_phone(phone_number) if phone_number else ""
+        c = None
+        if contact_id:
+            row = self.db.get(Contact, int(contact_id))
+            if row is not None and row.owner_id == self.owner_id:
+                c = row
+                if not digits:
+                    digits = row.phone_number
+        if c is None and len(digits) == 10:
+            c = (
+                self.db.query(Contact)
+                .filter(Contact.owner_id == self.owner_id, Contact.phone_number == digits)
+                .first()
+            )
+        if len(digits) != 10:
+            return False
+
+        prof = (
+            self.db.query(CallerProfile)
+            .filter(CallerProfile.owner_id == self.owner_id, CallerProfile.phone_number == digits)
+            .first()
+        )
+        if prof is None:
+            prof = CallerProfile(owner_id=self.owner_id, contact_id=c.id if c else None, phone_number=digits)
+            self.db.add(prof)
+        elif c is not None:
+            prof.contact_id = c.id
+
+        if profile.get("last_language"):
+            prof.last_language = str(profile["last_language"])
+        if profile.get("last_call_type"):
+            prof.last_call_type = str(profile["last_call_type"])
+        if profile.get("last_resource_name"):
+            prof.last_resource_name = str(profile["last_resource_name"])
+        if profile.get("last_booking_status"):
+            prof.last_booking_status = str(profile["last_booking_status"])
+        if profile.get("last_seen_at"):
+            prof.last_seen_at = str(profile["last_seen_at"])
+        if isinstance(profile.get("last_slots"), dict) and profile["last_slots"]:
+            try:
+                prev_slots = json.loads(prof.last_slots_json or "{}")
+                if not isinstance(prev_slots, dict):
+                    prev_slots = {}
+            except (TypeError, ValueError):
+                prev_slots = {}
+            prev_slots.update({k: v for k, v in profile["last_slots"].items() if v not in (None, "", [], {})})
+            prof.last_slots_json = json.dumps(prev_slots)
+
+        self.db.commit()
+        return True
+
     def identify_contact(self, phone_number: str, name: str = "", *, require_name: bool = True) -> dict:
         digits = normalize_phone(phone_number)
         if len(digits) != 10:
@@ -223,12 +306,11 @@ class GenericBusinessService:
         if not rows:
             return {"found": False, "reason": "no_phone_match"}
         if not require_name or not name:
-            c = rows[0]
-            return {"found": True, "contact": {"id": c.id, "name": c.name, "phone_number": c.phone_number}}
+            return {"found": True, "contact": self._contact_payload(rows[0])}
         wanted = skeleton(name)
         for c in rows:
             if wanted and (wanted in skeleton(c.name) or skeleton(c.name) in wanted):
-                return {"found": True, "contact": {"id": c.id, "name": c.name, "phone_number": c.phone_number}}
+                return {"found": True, "contact": self._contact_payload(c)}
         return {"found": False, "reason": "name_mismatch"}
 
     def register_contact(self, phone_number: str, name: str = "", extra: dict | None = None) -> dict:

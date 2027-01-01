@@ -30,6 +30,7 @@ from backend.models.channel_number import ChannelNumber
 from backend.models.custom_tool import CustomTool
 from backend.models.outbound_campaign import CampaignRunLog, OutboundCampaign
 from backend.models.call_state import CallState
+from backend.models.caller_profile import CallerProfile
 from backend.models.callback_request import CallbackRequest
 from backend.models.voice_session import SessionTurn, VoiceSession
 
@@ -64,6 +65,7 @@ __all__ = [
     "OutboundCampaign",
     "CampaignRunLog",
     "CallState",
+    "CallerProfile",
     "CallbackRequest",
     "VoiceSession",
     "SessionTurn",

@@ -231,6 +231,53 @@
         "done"
       ],
       "questions": {}
+    },
+    {
+      "name": "test_name",
+      "type": "string",
+      "required": false,
+      "ask_order": 7,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "fasting_required",
+      "type": "bool",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "find",
+        "confirm",
+        "done"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "home_collection",
+      "type": "bool",
+      "required": false,
+      "ask_order": 9,
+      "stages": [
+        "find",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "fee",
+      "type": "number",
+      "required": false,
+      "ask_order": 10,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
     }
   ],
   "capability_map": {

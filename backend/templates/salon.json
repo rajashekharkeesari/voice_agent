@@ -234,6 +234,30 @@
         "done"
       ],
       "questions": {}
+    },
+    {
+      "name": "service_price",
+      "type": "number",
+      "required": false,
+      "ask_order": 7,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "duration_minutes",
+      "type": "int",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
     }
   ],
   "capability_map": {

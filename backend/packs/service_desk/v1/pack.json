@@ -81,6 +81,54 @@
         "done"
       ],
       "questions": {}
+    },
+    {
+      "name": "issue",
+      "type": "string",
+      "required": false,
+      "ask_order": 7,
+      "stages": [
+        "request",
+        "details",
+        "confirm",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "priority",
+      "type": "string",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "request",
+        "details",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "ticket_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 9,
+      "stages": [
+        "confirm",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "sla_window",
+      "type": "string",
+      "required": false,
+      "ask_order": 10,
+      "stages": [
+        "details",
+        "confirm",
+        "close"
+      ],
+      "questions": {}
     }
   ],
   "enabled_tools": [

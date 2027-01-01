@@ -226,6 +226,30 @@
         "done"
       ],
       "questions": {}
+    },
+    {
+      "name": "treatment_type",
+      "type": "string",
+      "required": false,
+      "ask_order": 7,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "fee",
+      "type": "number",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "find",
+        "choose",
+        "confirm"
+      ],
+      "questions": {}
     }
   ],
   "capability_map": {

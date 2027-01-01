@@ -97,6 +97,62 @@
       "questions": {
         "en-IN": "When can you visit?"
       }
+    },
+    {
+      "name": "selected_listing",
+      "type": "string",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "shortlist",
+        "visit",
+        "done"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "site_visit_resource_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 9,
+      "stages": [
+        "shortlist",
+        "visit"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "visit_date",
+      "type": "string",
+      "required": false,
+      "ask_order": 10,
+      "stages": [
+        "shortlist",
+        "visit",
+        "done"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "selected_slot",
+      "type": "int",
+      "required": false,
+      "ask_order": 11,
+      "stages": [
+        "visit",
+        "done"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "booking_ref",
+      "type": "int",
+      "required": false,
+      "ask_order": 12,
+      "stages": [
+        "done"
+      ],
+      "questions": {}
     }
   ],
   "enabled_tools": [

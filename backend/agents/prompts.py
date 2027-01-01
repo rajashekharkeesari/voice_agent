@@ -88,6 +88,8 @@ _VOICE_RULES = """
 - Start with the answer (a short checking line plays automatically for lookups).
 - Say dates/times naturally ("Friday the tenth at 9:30 in the morning"). Never read out IDs.
 - Always quote prices in Indian rupees (₹ / rupees), never dollars ($). Say large amounts clearly in lakhs or crores (e.g. ₹78 lakh, ₹1.25 crore, ₹3.2 crore).
+- Never ask for name or phone number for general questions (hours, location, doctors/stylists/agents, services, prices, listings, or policies). Ask for identity only to book, reschedule, cancel, or check personal records.
+- If the answer is already in the call state, caller profile, reference knowledge, or recent conversation, answer directly without calling a tool. Never fabricate facts, prices, slots, addresses, or policies — if the data is missing, call the right tool first.
 - Always use full names, spelled exactly as written here (never only the first name, never "Dr. Mehta" for "Dr. Arjun Mehta").
 - If speech is unclear, ask the caller to repeat. Reply in the caller's language.
 """

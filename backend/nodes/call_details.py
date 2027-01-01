@@ -101,8 +101,35 @@ def persist(thread_id: str, details: dict) -> None:
 
 
 def save_record(thread_id: str, values: dict) -> None:
-    """Write the whole record of a call to the database (when the call ends)."""
+    """Write the whole record of a call to the database (when the call ends),
+    and persist a compact returning-caller profile in the caller_profiles table."""
     persist(thread_id, values)
+    owner_id = values.get("owner_id")
+    contact_id = values.get("contact_id") or values.get("patient_id")
+    phone = values.get("contact_phone_number") or values.get("patient_phone_number") or ""
+    if not owner_id or (not contact_id and not phone):
+        return
+    try:
+        from datetime import datetime, timezone
+        from backend.services.generic_business_service import GenericBusinessService
+
+        slots = values.get("slots") if isinstance(values.get("slots"), dict) else {}
+        profile = {
+            "last_language": values.get("language") or "",
+            "last_call_type": values.get("call_type") or "",
+            "last_resource_name": values.get("resource_name") or values.get("doctor_name") or "",
+            "last_booking_status": values.get("booking_status") or "",
+            "last_slots": {k: v for k, v in slots.items() if v not in (None, "", [], {})},
+            "last_seen_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        with get_session() as db:
+            GenericBusinessService(db, owner_id=int(owner_id)).save_caller_profile(
+                contact_id=int(contact_id) if contact_id else None,
+                phone_number=str(phone),
+                profile=profile,
+            )
+    except Exception as error:  # noqa: BLE001
+        logger.warning("Could not save returning-caller profile ({}).", error)
 
 
 def so_far() -> dict:

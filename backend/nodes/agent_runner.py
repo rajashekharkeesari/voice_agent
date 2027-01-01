@@ -524,10 +524,13 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
             logger.error("Tool {} failed: {}", tool.name, error)
             record_tool(tool.name, _ms_since(started), ok=False, arguments=arguments)
             # Tell the model, so it can explain to the caller instead of failing the turn.
-            return {"success": False, "message": "The hospital system is not reachable right now."}
+            return {"success": False, "message": "The system is not reachable right now."}
         finally:
             if is_mutating:
                 _mutating_threads.discard(thread_id)
+        from backend.services.tool_output_validator import validate_tool_output
+
+        result = validate_tool_output(tool.name, result, is_mutating=is_mutating)
         record_tool(tool.name, _ms_since(started), ok=_tool_succeeded(result), arguments=arguments)
         if confirmations is not None and tool.name in ACTION_TOOLS:
             confirmations.action_executed = True  # so "your appointment is booked" may now be said

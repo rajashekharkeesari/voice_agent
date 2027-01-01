@@ -178,6 +178,41 @@
         "close"
       ],
       "questions": {}
+    },
+    {
+      "name": "order_status",
+      "type": "string",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "look_up",
+        "act",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "refund_eligible",
+      "type": "bool",
+      "required": false,
+      "ask_order": 7,
+      "stages": [
+        "look_up",
+        "act",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "callback_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 8,
+      "stages": [
+        "act",
+        "close"
+      ],
+      "questions": {}
     }
   ],
   "capability_map": {
