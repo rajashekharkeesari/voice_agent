@@ -17,6 +17,7 @@ import { useDebounce } from "@/lib/useDebounce";
 import { useToast } from "@/components/ToastProvider";
 import { useAppShell } from "@/components/AppShell";
 import Pagination from "@/components/Pagination";
+import DomainDashboard from "@/components/DomainDashboard";
 
 const BOOKINGS_PAGE_SIZE = 15;
 
@@ -341,6 +342,11 @@ export default function DashboardHomePage() {
         </div>
       </div>
     );
+  }
+
+  const activePack = String(activeAgent?.domain_pack || activeAgent?.business_type || "hospital").toLowerCase();
+  if (activeAgent && !["hospital", "clinic", ""].includes(activePack)) {
+    return <DomainDashboard agent={activeAgent} />;
   }
 
   return (

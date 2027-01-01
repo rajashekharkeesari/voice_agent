@@ -36,7 +36,7 @@ export default function LoginPage() {
       });
       saveAuthSession(data.token, data.user);
       toast(
-        mode === "login" ? "Signed in." : "Account created. Set up your receptionist next.",
+        mode === "login" ? "Signed in." : "Account created. Set up your first voice agent next.",
         "success",
       );
       router.replace(mode === "login" ? "/" : "/onboarding");
@@ -76,12 +76,12 @@ export default function LoginPage() {
           </div>
 
           <h1 className="text-xl font-semibold text-[#18222B]">
-            {mode === "login" ? "Sign in to your desk" : "Register your hospital"}
+            {mode === "login" ? "Sign in to your workspace" : "Register your business"}
           </h1>
           <p className="mt-1 text-sm text-[#566573]">
             {mode === "login"
-              ? "Manage doctors, appointments, and your voice receptionist."
-              : "Create an account to set up your first receptionist."}
+              ? "Manage your voice agents, bookings, knowledge, and calls."
+              : "Create an account to launch your first AI voice agent."}
           </p>
 
           {error && (
@@ -95,7 +95,7 @@ export default function LoginPage() {
               <>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#18222B]">
-                    Hospital or clinic name
+                    Business name
                   </label>
                   <input
                     className="input-field"
@@ -141,7 +141,7 @@ export default function LoginPage() {
                 type="email"
                 autoComplete="email"
                 className="input-field"
-                placeholder="you@hospital.com"
+                placeholder="you@business.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required

@@ -1599,6 +1599,127 @@ def api_dashboard_overview(authorization: str | None = Header(default=None)):
     return get_overview(owner_id=user["id"])
 
 
+@runner_app.get("/api/agents/{agent_id}/dashboard")
+def api_agent_domain_dashboard(agent_id: int, authorization: str | None = Header(default=None)):
+    """Domain-specific dashboard summary for any non-hospital (or generic) agent."""
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Booking, CatalogItem, Contact, Resource, Service, Slot
+    from backend.models.callback_request import CallbackRequest
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        resources = (
+            db.query(Resource)
+            .filter(Resource.owner_id == user["id"], Resource.business_id == biz.id)
+            .order_by(Resource.name)
+            .all()
+        )
+        services = (
+            db.query(Service)
+            .filter(Service.owner_id == user["id"], Service.business_id == biz.id)
+            .order_by(Service.name)
+            .all()
+        )
+        catalog = (
+            db.query(CatalogItem)
+            .filter(CatalogItem.owner_id == user["id"], CatalogItem.business_id == biz.id)
+            .order_by(CatalogItem.id.desc())
+            .all()
+        )
+        avail_slots = (
+            db.query(Slot)
+            .filter(Slot.owner_id == user["id"], Slot.business_id == biz.id, Slot.status == "available")
+            .count()
+        )
+        res_name_map = {r.id: r.name for r in resources}
+        res_slot_counts = {
+            r.id: db.query(Slot)
+            .filter(Slot.owner_id == user["id"], Slot.resource_id == r.id, Slot.status == "available")
+            .count()
+            for r in resources
+        }
+        bookings = (
+            db.query(Booking)
+            .filter(Booking.owner_id == user["id"], Booking.business_id == biz.id)
+            .order_by(Booking.id.desc())
+            .limit(20)
+            .all()
+        )
+        contact_ids = {b.contact_id for b in bookings if b.contact_id}
+        contact_map = (
+            {
+                c.id: c.name or c.phone_number
+                for c in db.query(Contact).filter(Contact.id.in_(contact_ids), Contact.owner_id == user["id"]).all()
+            }
+            if contact_ids
+            else {}
+        )
+        callbacks = (
+            db.query(CallbackRequest)
+            .filter(CallbackRequest.owner_id == user["id"], CallbackRequest.agent_id == agent["id"])
+            .order_by(CallbackRequest.id.desc())
+            .limit(20)
+            .all()
+        )
+        return {
+            "agent": {
+                "id": agent["id"],
+                "agent_name": agent["agent_name"],
+                "business_name": agent["business_name"],
+                "domain_pack": agent.get("domain_pack") or agent.get("business_type") or "generic",
+            },
+            "stats": {
+                "resources": len(resources),
+                "services": len(services),
+                "available_slots": avail_slots,
+                "catalog": len(catalog),
+                "bookings": len(bookings),
+                "callbacks": len(callbacks),
+            },
+            "resources": [
+                {"id": r.id, "name": r.name, "resource_type": r.resource_type, "available_slots": res_slot_counts.get(r.id, 0)}
+                for r in resources
+            ],
+            "services": [
+                {"id": s.id, "name": s.name, "duration_minutes": s.duration_minutes, "price": s.price}
+                for s in services
+            ],
+            "catalog": [
+                {
+                    "id": c.id,
+                    "title": c.title,
+                    "item_type": c.item_type,
+                    "locality": c.locality or "",
+                    "category": c.category or "",
+                    "price": c.price,
+                    "description": c.description or "",
+                }
+                for c in catalog
+            ],
+            "bookings": [
+                {
+                    "id": b.id,
+                    "contact_name": contact_map.get(b.contact_id, "Caller"),
+                    "resource_name": res_name_map.get(b.resource_id, ""),
+                    "booking_date": b.booking_date.isoformat() if b.booking_date else "",
+                    "status": b.status,
+                }
+                for b in bookings
+            ],
+            "callbacks": [
+                {
+                    "id": cb.id,
+                    "name": cb.name,
+                    "phone_number": cb.phone_number,
+                    "reason": cb.reason,
+                    "status": cb.status,
+                }
+                for cb in callbacks
+            ],
+        }
+
+
 @runner_app.get("/api/bookings")
 def api_list_bookings(
     response: Response,
