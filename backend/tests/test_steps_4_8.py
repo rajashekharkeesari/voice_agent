@@ -123,8 +123,8 @@ def test_step7_per_vertical_endpointing_profiles():
 
 def test_step8_no_hospital_word_in_non_hospital_prompt():
     guardrails.clear_prefix_cache()
-    for btype in ("salon", "real_estate", "customer_support"):
-        profile = {"id": 900 + hash(btype) % 100, "owner_id": 1, "business_type": btype, "business_name": "Demo Co", "agent_name": "Maya"}
+    for idx, btype in enumerate(("salon", "real_estate", "customer_support"), start=1):
+        profile = {"id": 900 + idx, "owner_id": 1, "business_type": btype, "business_name": "Demo Co", "agent_name": "Maya"}
         with patch("backend.services.knowledge_service.get_active_agent", return_value=profile):
             p = prompts.build_appointment_prompt("en-IN", {"reason_for_call": "help"}, directory="")
         assert "Platform Rules:" in p

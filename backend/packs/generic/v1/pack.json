@@ -166,5 +166,13 @@
     "services": [],
     "catalog": [],
     "knowledge": []
+  },
+  "tool_reasons": {
+    "get_business_info": "Share business hours, address, and policies.",
+    "check_open_now": "Answer whether the business is open right now.",
+    "search_catalog": "Search listings, lab tests, or support articles (max 3).",
+    "create_callback": "Log a callback or support ticket for follow-up.",
+    "send_whatsapp_message": "Send a short WhatsApp follow-up message.",
+    "escalate_to_human": "Transfer or escalate to a human staff member."
   }
 }

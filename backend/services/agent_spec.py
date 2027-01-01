@@ -7,6 +7,7 @@ knowledge (block 5) and live state (block 6).
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +39,8 @@ class AgentSpec:
 _spec_cache: dict[tuple[int | None, int, int], AgentSpec] = {}
 # Active call pinned specs: thread_id -> AgentSpec (unchanged even if pack/agent updates mid-call).
 _pinned_calls: dict[str, AgentSpec] = {}
+# Request/turn-scoped ContextVar so prompts, tool loading, and scoping read the pinned spec directly.
+current_pinned_spec: ContextVar[AgentSpec | None] = ContextVar("current_pinned_spec", default=None)
 
 
 def invalidate_agent_spec(agent_id: int | None = None) -> None:
@@ -145,3 +148,7 @@ def get_pinned_spec(thread_id: str) -> AgentSpec | None:
 
 def release_call_pack(thread_id: str) -> None:
     _pinned_calls.pop(thread_id, None)
+
+
+def release_all_call_packs() -> None:
+    _pinned_calls.clear()

@@ -295,5 +295,26 @@
         "content": "All listed projects are RERA registered."
       }
     ]
+  },
+  "tool_reasons": {
+    "get_business_info": "Share business hours, address, and policies.",
+    "list_categories": "List departments, service groups, or property types.",
+    "list_resources": "List doctors, stylists, specialists, or listings.",
+    "find_resource": "Look up a resource by name.",
+    "list_services": "Share bookable services with duration and price.",
+    "list_available_slots": "Show open appointment time slots.",
+    "identify_contact": "Verify returning callers by phone/name.",
+    "register_contact": "Register first-time callers before booking.",
+    "get_contact_bookings": "List upcoming bookings before move/cancel.",
+    "create_booking": "Create a confirmed booking/visit.",
+    "reschedule_booking": "Move a confirmed booking to a new slot.",
+    "cancel_booking": "Cancel a confirmed booking.",
+    "create_callback": "Log a callback or support ticket for follow-up.",
+    "escalate_to_human": "Transfer or escalate to a human staff member.",
+    "search_catalog": "Search listings, lab tests, or support articles (max 3).",
+    "check_open_now": "Answer whether the business is open right now.",
+    "send_whatsapp_message": "Send a short WhatsApp follow-up message.",
+    "get_booking_details": "Check status and details of one booking.",
+    "update_contact": "Update caller name or notes during the call."
   }
 }

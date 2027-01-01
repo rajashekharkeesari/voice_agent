@@ -61,9 +61,9 @@ def is_mutating_active(thread_id: str) -> bool:
     return thread_id in _mutating_threads
 
 # How many past messages (user + assistant) the model sees on each turn.
-# Structured call facts are already injected in the live prompt, so 6 (3 turns) keeps
-# conversational context while cutting prompt tokens on longer calls.
-MAX_HISTORY_MESSAGES = 6
+# Structured call facts are injected in live state, and 10 (5 turns) ensures a caller's name
+# given before a phone read-back + confirmation is never dropped from context.
+MAX_HISTORY_MESSAGES = 10
 
 # The live part of the prompt is sent as a message; this tells the model it is
 # information from the system, not something the caller said.
@@ -354,8 +354,14 @@ async def _load_tools() -> list:
         if is_hospital:
             base_tools = list(_tools_cache)
         else:
-            btype = str((active or {}).get("business_type") or "service_desk").strip().lower()
-            enabled = _template_enabled_tool_names(btype)
+            from backend.services.agent_spec import current_pinned_spec
+
+            pinned = current_pinned_spec.get()
+            if pinned is not None:
+                enabled = {_TEMPLATE_TOOL_ALIASES.get(n, n) for n in pinned.enabled_tools}
+            else:
+                btype = str((active or {}).get("business_type") or "service_desk").strip().lower()
+                enabled = _template_enabled_tool_names(btype)
             base_tools = [t for t in _tools_cache if getattr(t, "name", None) in enabled]
 
     if not use_builtin_db or (is_hospital and base_tools and all(hasattr(t, "name") for t in base_tools)) or not is_hospital:
@@ -595,8 +601,8 @@ _SUPERVISOR_CAPABILITIES = frozenset({"info", "search", "identify", "register", 
 _BOOKING_CAPABILITIES = frozenset({"identify", "register", "search", "availability", "book", "change", "cancel", "lookup", "callback", "escalate", "notify", "info"})
 
 
-def _scope_tools_by_node_capabilities(tools: list, node_tool_names, active: dict | None) -> list:
-    """Narrow tools using node/stage capabilities (never bypasses scoping for non-hospital agents)."""
+def _scope_tools_by_node_capabilities(tools: list, node_tool_names, active: dict | None, stage: str = "") -> list:
+    """Narrow tools using pack.stages capabilities when available, else node capabilities."""
     if node_tool_names is None:
         return tools
     agent_id = active["id"] if active else None
@@ -606,12 +612,34 @@ def _scope_tools_by_node_capabilities(tools: list, node_tool_names, active: dict
     if _is_hospital_agent(active):
         return [t for t in tools if t.name in node_tool_names or t.name in always_keep]
 
+    from backend.services.agent_spec import current_pinned_spec
     from backend.services.tool_registry import get_tool_capability
 
+    pinned = current_pinned_spec.get()
+    stage_caps: set[str] | None = None
+    if stage and pinned is not None and pinned.stages:
+        for st in pinned.stages:
+            if st.get("name") == stage:
+                stage_caps = set(st.get("capabilities") or [])
+                break
+
     is_booking_node = any(n in node_tool_names for n in ("book_appointment", "reschedule_appointment", "cancel_appointment"))
-    allowed_caps = _BOOKING_CAPABILITIES if is_booking_node else _SUPERVISOR_CAPABILITIES
-    scoped = [t for t in tools if get_tool_capability(t.name) in allowed_caps or t.name in always_keep]
-    return scoped if scoped else tools
+    node_caps = _BOOKING_CAPABILITIES if is_booking_node else _SUPERVISOR_CAPABILITIES
+    allowed_caps = (stage_caps & node_caps) if stage_caps else node_caps
+    if stage_caps and not allowed_caps:
+        allowed_caps = stage_caps
+
+    cap_map = pinned.capability_map if pinned is not None else None
+    scoped = [t for t in tools if get_tool_capability(t.name, cap_map) in allowed_caps or t.name in always_keep]
+    if not scoped:
+        logger.warning(
+            "Stage '{}' (caps={}) matched 0 tools; falling back to node-scoped set.",
+            stage,
+            sorted(allowed_caps),
+        )
+        node_scoped = [t for t in tools if get_tool_capability(t.name, cap_map) in node_caps or t.name in always_keep]
+        return node_scoped if node_scoped else tools
+    return scoped
 
 
 async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=None) -> str:
@@ -621,13 +649,33 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     model request fails, only that request is retried on the fallback model
     (see get_agent_model).
     """
+    from backend.services.agent_spec import current_pinned_spec, pin_call_pack
+    from backend.services.knowledge_service import get_active_agent
+
+    active = None
+    try:
+        active = get_active_agent()
+    except Exception:  # noqa: BLE001
+        active = None
+    spec_token = None
+    if active and not _is_hospital_agent(active):
+        try:
+            pinned = pin_call_pack(thread_id, active)
+            spec_token = current_pinned_spec.set(pinned)
+        except Exception as error:  # noqa: BLE001
+            logger.debug("Could not pin AgentSpec for {} ({}).", thread_id, error)
+    try:
+        return await _run_turn_inner(prompt, state, thread_id, tool_names, active)
+    finally:
+        if spec_token is not None:
+            current_pinned_spec.reset(spec_token)
+
+
+async def _run_turn_inner(prompt: str, state, thread_id: str, tool_names, active) -> str:
     tools = await _load_tools()
     decision = current_decision.get()
     if tool_names is not None:
-        from backend.services.knowledge_service import get_active_agent
-
-        active = get_active_agent()
-        tools = _scope_tools_by_node_capabilities(tools, tool_names, active)
+        tools = _scope_tools_by_node_capabilities(tools, tool_names, active, stage=str(getattr(state, "stage", "") or ""))
     if decision is not None and not get_prompt_cache():
         from backend.nodes.decision import tools_for_route
 

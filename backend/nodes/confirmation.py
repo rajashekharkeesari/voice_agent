@@ -376,7 +376,12 @@ class Confirmations:
             if problem:
                 return problem
             if tool_name in ("register_patient", "register_contact"):
-                return self._check_register()
+                return self._check_register(require_age=(tool_name == "register_patient"))
+            return None
+        if tool_name == "send_whatsapp_message":
+            digits = normalize_phone(arguments.get("phone_number") or "")
+            if not is_valid_phone(digits):
+                return PHONE_WRONG_LENGTH.format(count=len(digits))
             return None
         if tool_name in ACTION_TOOLS:
             # Check ownership first, then require that the bot asked to confirm before mutating
@@ -396,17 +401,15 @@ class Confirmations:
             return True
         return bool({**self._record, **so_far()}.get("patient_id"))
 
-    def _check_register(self) -> str | None:
+    def _check_register(self, *, require_age: bool = True) -> str | None:
         """A new patient is made only once, after the bot asked about registering, with the age
-        the caller said. A model once registered a caller with an age it made up (30), without
-        asking, and then registered the same caller a second time. Whether the answer to "Would
-        you like to register?" was yes is for the model to judge."""
+        the caller said. Non-medical contacts (register_contact) do not require age."""
         record = {**(self._record or {}), **so_far()}
         if record.get("patient_id"):
             return ALREADY_REGISTERED
         if not self._answered(REGISTER_WORDS):
             return REGISTER_NOT_AGREED
-        if not self._answered(AGE_WORDS):
+        if require_age and not self._answered(AGE_WORDS):
             return AGE_NOT_SAID
         return None
 

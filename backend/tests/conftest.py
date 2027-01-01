@@ -79,3 +79,13 @@ def seeded(session):
         "slot2": slot2,
         "date": TEST_DATE,
     }
+
+
+@pytest.fixture(autouse=True)
+def _isolate_caches():
+    """Clear all module-level caches between tests to prevent order-dependent leakage."""
+    from backend.services.cache_reset import clear_all_caches
+
+    clear_all_caches()
+    yield
+    clear_all_caches()

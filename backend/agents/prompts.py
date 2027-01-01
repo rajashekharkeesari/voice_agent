@@ -241,6 +241,21 @@ def _known_facts(call_state: dict | None) -> str:
 
 def _context_block(call_state: dict | None) -> str:
     now = _now()
+    if _is_non_hospital_profile():
+        from backend.services.agent_spec import current_pinned_spec
+        from backend.services.knowledge_service import get_active_agent
+        from backend.services.slot_state import render_compact_state
+
+        pinned = current_pinned_spec.get()
+        btype = pinned.pack_id if pinned is not None else str((get_active_agent() or {}).get("business_type") or "service_desk")
+        stage = str((call_state or {}).get("stage") or "")
+        compact = render_compact_state(btype, call_state, stage=stage)
+        return f"""
+## Now
+Today is {now:%A, %d %B %Y} ({now:%Y-%m-%d}), {now:%H:%M} ({HOSPITAL_TIMEZONE}).
+Next days: {upcoming_days()}.
+{compact}
+"""
     return f"""
 ## Now
 Today is {now:%A, %d %B %Y} (ISO date {now:%Y-%m-%d}), time {now:%H:%M} ({HOSPITAL_TIMEZONE}).
@@ -300,25 +315,36 @@ def _is_non_hospital_profile() -> bool:
 def _compose(role: str, *blocks: str, call_state, language: str, directory: str) -> str:
     """Static text first (cacheable), then the directory, knowledge base, language and live context."""
     if _is_non_hospital_profile():
+        from backend.services.agent_spec import current_pinned_spec
         from backend.services.guardrails import compose_guardrail_block, get_or_build_static_prefix
         from backend.services.kb_retrieval import format_retrieved_knowledge
         from backend.services.knowledge_service import get_active_agent, list_knowledge_entries
         from backend.services.persona_service import build_style_block, get_persona
         from backend.services.template_service import get_template, get_vocabulary
 
+        pinned = current_pinned_spec.get()
         profile = get_active_agent() or {}
-        agent_id = profile.get("id")
-        owner_id = profile.get("owner_id")
-        btype = profile.get("business_type") or "service_desk"
+        agent_id = pinned.agent_id if pinned is not None else profile.get("id")
+        owner_id = pinned.owner_id if pinned is not None else profile.get("owner_id")
+        btype = pinned.pack_id if pinned is not None else (profile.get("business_type") or "service_desk")
         tpl = get_template(btype)
-        vocab = get_vocabulary(btype, language)
+        vocab = (
+            (pinned.vocabulary.get(language) or pinned.vocabulary.get("en-IN"))
+            if pinned is not None
+            else get_vocabulary(btype, language)
+        ) or get_vocabulary(btype, language)
 
         def _build_static_prefix() -> str:
-            persona = get_persona(btype, profile.get("persona") if isinstance(profile.get("persona"), dict) else None)
-            guardrail_block = compose_guardrail_block(
-                btype,
-                extra_instructions=profile.get("custom_instructions") or "",
-            )
+            if pinned is not None:
+                guardrail_block = pinned.guardrail_block
+                style_block = f"\n{pinned.style_block}\n"
+            else:
+                persona = get_persona(btype, profile.get("persona") if isinstance(profile.get("persona"), dict) else None)
+                guardrail_block = compose_guardrail_block(
+                    btype,
+                    extra_instructions=profile.get("custom_instructions") or "",
+                )
+                style_block = f"\n{build_style_block(persona)}\n"
             vocab_line = (
                 f"\nUse these terms naturally: business={vocab['business']}, "
                 f"category={vocab['category']}, resource={vocab['resource']}, "
@@ -329,9 +355,14 @@ def _compose(role: str, *blocks: str, call_state, language: str, directory: str)
                 "\n## Always list options before asking to choose\n"
                 "- Before asking which booking to cancel or reschedule, call get_contact_bookings and read out the upcoming bookings (resource, date, time).\n"
                 "- Before asking which slot, service, or resource the caller wants, call list_generic_slots / list_services / list_resources and read out up to 3 options with times or prices.\n"
+                "- When asked for charges, prices, or rates, call list_services(category='') immediately and read out the returned prices — do not ask which category first.\n"
                 "- If the caller asks for listings/properties/items without specifying a filter, call search_catalog immediately with empty filters and read out up to 3 items (title, locality, price) right away.\n"
+                "- After ANY lookup tool returns, ALWAYS speak the returned items aloud in 1 short sentence; never leave your reply empty.\n"
+                "- Do NOT ask for the caller's age for non-medical businesses (salon, real estate, support, service desk).\n"
+                "- Before asking for the caller's name or phone number, check the entire conversation history: if they already gave it in an earlier turn (e.g. name in turn 1, phone in turn 2, 'yes' in turn 3), reuse it immediately and NEVER ask for it again.\n"
+                "- Never invent a street address, landmark, or phone number. If get_business_info has no address, say you don't have it on file.\n"
+                "- Never call send_whatsapp_message until the caller has actually given you their 10-digit phone number.\n"
             )
-            style_block = f"\n{build_style_block(persona)}\n"
             return "".join((_persona_block(), _VOICE_RULES, vocab_line, flow_block, list_first_rule, style_block, f"\n{guardrail_block}\n"))
 
         static_prefix = get_or_build_static_prefix(agent_id, _build_static_prefix)

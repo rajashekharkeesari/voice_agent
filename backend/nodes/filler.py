@@ -185,7 +185,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "Good afternoon! How can I help you today?",
         "evening": "Good evening! How can I help you today?",
         "how_are_you": "I'm doing well, thank you! How can I help you today?",
-        "greeting": "Hello! How can I help you today?",
+        "greeting": "Hi there! Thanks for asking, I'm doing well. How can I help you today?",
         "ack": "Is there anything else I can help you with?",
         "repeat": "Sorry, I didn't catch that. Could you repeat?",
     },
@@ -196,7 +196,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
         "evening": "शुभ संध्या! मैं आपकी कैसे मदद कर सकती हूँ?",
         "how_are_you": "मैं ठीक हूँ, धन्यवाद! मैं आपकी कैसे मदद कर सकती हूँ?",
-        "greeting": "नमस्ते! मैं आपकी कैसे मदद कर सकती हूँ?",
+        "greeting": "नमस्ते! पूछने के लिए धन्यवाद, मैं ठीक हूँ। मैं आपकी कैसे मदद कर सकती हूँ?",
         "ack": "क्या मैं आपकी और कोई मदद कर सकती हूँ?",
         "repeat": "माफ़ कीजिए, मैं सुन नहीं पाई। कृपया दोबारा बोलिए।",
     },
@@ -207,7 +207,7 @@ _SOCIAL_REPLIES = {
         "afternoon": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
         "evening": "శుభ సాయంత్రం! నేను మీకు ఎలా సహాయం చేయగలను?",
         "how_are_you": "నేను బాగున్నాను, ధన్యవాదాలు! మీకు ఎలా సహాయం చేయగలను?",
-        "greeting": "నమస్కారం! నేను మీకు ఎలా సహాయం చేయగలను?",
+        "greeting": "నమస్కారం! అడిగినందుకు ధన్యవాదాలు, నేను బాగున్నాను. మీకు ఎలా సహాయం చేయగలను?",
         "ack": "మీకు ఇంకా ఏదైనా సహాయం కావాలా?",
         "repeat": "క్షమించండి, నాకు సరిగ్గా వినిపించలేదు. మళ్లీ చెప్పగలరా?",
     },
@@ -227,8 +227,18 @@ def instant_social_reply(user_text: str, language: str = "en-IN", last_bot_reply
     cleaned = _clean_short_phrase(user_text)
     if not cleaned:
         return ""
-    # Allow addressing the assistant by name ("Hi, Maya.", "Thanks Maya", "Good morning Maya").
-    cleaned_no_name = re.sub(r"\s+(?:maya|మాయ|माया)$", "", cleaned).strip()
+    # Allow addressing any active agent by name ("Hi, Maya.", "Hi, Priya.", "Hi, Ria.", "Thanks Riya").
+    agent_names = {"maya", "మాయ", "माया", "riya", "ria", "priya", "ananya", "meera", "kavya", "neha", "aarav"}
+    try:
+        from backend.services.knowledge_service import get_active_agent
+
+        active = get_active_agent()
+        if active and active.get("agent_name"):
+            agent_names.add(str(active["agent_name"]).strip().lower())
+    except Exception:  # noqa: BLE001
+        pass
+    name_alt = "|".join(re.escape(n) for n in sorted(agent_names, key=len, reverse=True))
+    cleaned_no_name = re.sub(rf"\s+(?:{name_alt})$", "", cleaned).strip()
     if cleaned_no_name:
         cleaned = cleaned_no_name
     replies = _SOCIAL_REPLIES.get(language, _SOCIAL_REPLIES["en-IN"])

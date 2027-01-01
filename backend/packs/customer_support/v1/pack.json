@@ -212,5 +212,13 @@
         "content": "Live agents are available Monday to Saturday, 9 AM to 7 PM."
       }
     ]
+  },
+  "tool_reasons": {
+    "get_business_info": "Share business hours, address, and policies.",
+    "search_catalog": "Search listings, lab tests, or support articles (max 3).",
+    "create_callback": "Log a callback or support ticket for follow-up.",
+    "escalate_to_human": "Transfer or escalate to a human staff member.",
+    "check_open_now": "Answer whether the business is open right now.",
+    "send_whatsapp_message": "Send a short WhatsApp follow-up message."
   }
 }
