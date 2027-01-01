@@ -1,0 +1,300 @@
+{
+  "pack_id": "real_estate",
+  "version": 1,
+  "display_name": "Real Estate",
+  "has_bookings": true,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "locality",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "find",
+        "search"
+      ],
+      "questions": {
+        "en-IN": "Which area?"
+      }
+    },
+    {
+      "name": "property_type",
+      "type": "string",
+      "required": true,
+      "ask_order": 2,
+      "stages": [
+        "find",
+        "search"
+      ],
+      "questions": {
+        "en-IN": "Apartment, villa, or plot?"
+      }
+    },
+    {
+      "name": "budget_min",
+      "type": "number",
+      "required": false,
+      "ask_order": 3,
+      "stages": [
+        "find",
+        "search"
+      ],
+      "questions": {
+        "en-IN": "Minimum budget?"
+      }
+    },
+    {
+      "name": "budget_max",
+      "type": "number",
+      "required": true,
+      "ask_order": 4,
+      "stages": [
+        "find",
+        "search"
+      ],
+      "questions": {
+        "en-IN": "Maximum budget?"
+      }
+    },
+    {
+      "name": "bedrooms",
+      "type": "int",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "find",
+        "search"
+      ],
+      "questions": {
+        "en-IN": "How many bedrooms?"
+      }
+    },
+    {
+      "name": "shortlist",
+      "type": "list",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "visit_time",
+      "type": "string",
+      "required": true,
+      "ask_order": 7,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "When can you visit?"
+      }
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "search_catalog",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "list_categories": "info",
+    "list_resources": "search",
+    "find_resource": "search",
+    "list_services": "info",
+    "list_available_slots": "availability",
+    "identify_contact": "identify",
+    "register_contact": "register",
+    "get_contact_bookings": "lookup",
+    "create_booking": "book",
+    "reschedule_booking": "change",
+    "cancel_booking": "cancel",
+    "cancel_all_bookings": "cancel",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "search_catalog": "search",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify",
+    "get_booking_details": "lookup",
+    "update_contact": "register",
+    "join_waitlist": "callback"
+  },
+  "stages": [
+    {
+      "name": "identify",
+      "capabilities": [
+        "identify",
+        "register",
+        "info"
+      ]
+    },
+    {
+      "name": "find",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "choose_time",
+      "capabilities": [
+        "availability",
+        "search"
+      ]
+    },
+    {
+      "name": "confirm",
+      "capabilities": [
+        "book",
+        "change",
+        "cancel",
+        "lookup"
+      ]
+    },
+    {
+      "name": "done",
+      "capabilities": [
+        "info",
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice receptionist for a Real Estate.",
+    "flow": "Understand preferred locality, budget, and property type. Use search_catalog (returns up to 3 listings) before offering properties. Collect name and 10-digit phone number to schedule a site visit. Always read back the listing, date, and time and confirm before creating, moving, or cancelling a site visit."
+  },
+  "guardrails": [
+    {
+      "id": "real_estate.g1",
+      "text": "Never guarantee future property prices, rental yields, appreciation, or legal/title outcomes.",
+      "check": ""
+    },
+    {
+      "id": "real_estate.g2",
+      "text": "Never discriminate on protected traits (religion, caste, gender, race, disability, family status).",
+      "check": ""
+    },
+    {
+      "id": "real_estate.g3",
+      "text": "Always confirm listing, date, and time before booking, moving, or cancelling a site visit.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "friendly",
+    "formality": "neutral",
+    "verbosity": "normal",
+    "max_reply_chars": 280,
+    "pace": "normal",
+    "confirm_style": "explicit",
+    "filler_set": "retail",
+    "voice": "Avinash",
+    "tts_speed": 1.0,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 320,
+    "phone": 1200,
+    "locality": 750,
+    "budget": 900,
+    "open_ended": 950
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "property agency",
+      "category": "property type",
+      "resource": "listing",
+      "service": "viewing",
+      "booking": "site visit",
+      "contact": "lead"
+    },
+    "hi-IN": {
+      "business": "प्रॉपर्टी एजेंसी",
+      "category": "प्रॉपर्टी टाइप",
+      "resource": "प्रॉपर्टी",
+      "service": "विजिट",
+      "booking": "साइट विजिट",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "ప్రాపర్టీ ఏజెన్సీ",
+      "category": "ప్రాపర్టీ రకం",
+      "resource": "ప్రాపర్టీ",
+      "service": "విజిట్",
+      "booking": "సైట్ విజిట్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "booking_rules": {
+    "duration_minutes": 45,
+    "lead_time_minutes": 120,
+    "cancellation_window_hours": 4,
+    "capacity": 1
+  },
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number"
+  ],
+  "starter_data": {
+    "categories": [
+      "2 BHK Apartment",
+      "3 BHK Apartment",
+      "Villa"
+    ],
+    "resources": [],
+    "services": [
+      {
+        "name": "Site Visit",
+        "duration_minutes": 45,
+        "price": 0
+      }
+    ],
+    "catalog": [
+      {
+        "item_type": "listing",
+        "title": "Greenview 3 BHK",
+        "locality": "Gachibowli",
+        "category": "3 BHK Apartment",
+        "price": 12500000,
+        "description": "1850 sq ft, ready to move, gated community."
+      }
+    ],
+    "knowledge": [
+      {
+        "category": "faq",
+        "title": "RERA Verified",
+        "content": "All listed projects are RERA registered."
+      }
+    ]
+  }
+}

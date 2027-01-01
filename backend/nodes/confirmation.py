@@ -19,9 +19,10 @@ from backend.agents.directory import doctor_names
 from backend.nodes.call_details import so_far
 from backend.services.name_match import skeleton
 from backend.services.phone_number import is_valid_phone, normalize_phone
+from backend.services.tool_registry import action_tools, phone_tools
 
-PHONE_TOOLS = ("identify_patient", "find_patient_by_phone", "register_patient")
-ACTION_TOOLS = ("book_appointment", "reschedule_appointment", "cancel_appointment", "cancel_all_appointments")
+PHONE_TOOLS = phone_tools()
+ACTION_TOOLS = action_tools()
 
 # English, Hindi and Telugu, written the way speech-to-text writes them.
 # Only words that mean "yes" by themselves. Words that also appear in ordinary
@@ -119,10 +120,17 @@ ACTION_FAILED_REPLIES = {
 
 
 def action_reply(tool_name: str, succeeded: bool, language: str) -> str:
-    """What to say after an appointment tool when the model said nothing."""
+    """What to say after an appointment/booking tool when the model said nothing."""
     if not succeeded:
         return ACTION_FAILED_REPLIES.get(language, ACTION_FAILED_REPLIES["en-IN"])
-    lines = ACTION_DONE_REPLIES[tool_name]
+    alias = {
+        "create_booking": "book_appointment",
+        "reschedule_booking": "reschedule_appointment",
+        "cancel_booking": "cancel_appointment",
+        "cancel_all_bookings": "cancel_appointment",
+        "cancel_all_appointments": "cancel_appointment",
+    }.get(tool_name, tool_name)
+    lines = ACTION_DONE_REPLIES.get(alias, ACTION_DONE_REPLIES["book_appointment"])
     return lines.get(language, lines["en-IN"])
 
 
@@ -357,17 +365,17 @@ class Confirmations:
 
     def check(self, tool_name: str, arguments: dict) -> str | None:
         """None if the tool may run, otherwise what to tell the model."""
-        if tool_name in ("identify_patient", "register_patient"):
+        if tool_name in ("identify_patient", "register_patient", "identify_contact", "register_contact"):
             name = arguments.get("name")
             if is_doctor_name(name):
                 return DOCTOR_NAME_USED  # the model took the doctor named in the first sentence for the caller
-            if self._caller_texts is not None and not name_was_said(name, self._caller_texts):
+            if name and self._caller_texts is not None and not name_was_said(name, self._caller_texts):
                 return NAME_NOT_SAID  # the model made the name up
         if tool_name in PHONE_TOOLS:
             problem = self._check_phone(arguments.get("phone_number"))
             if problem:
                 return problem
-            if tool_name == "register_patient":
+            if tool_name in ("register_patient", "register_contact"):
                 return self._check_register()
             return None
         if tool_name in ACTION_TOOLS:

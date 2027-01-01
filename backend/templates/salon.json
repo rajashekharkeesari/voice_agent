@@ -1,0 +1,122 @@
+{
+  "business_type": "salon",
+  "version": 1,
+  "display_name": "Salon & Spa",
+  "has_bookings": true,
+  "identification_rule": "phone_only",
+  "required_contact_fields": [
+    "phone_number"
+  ],
+  "booking_rules": {
+    "duration_minutes": 45,
+    "lead_time_minutes": 30,
+    "cancellation_window_hours": 2,
+    "capacity": 1
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "salon",
+      "category": "service group",
+      "resource": "stylist",
+      "service": "treatment",
+      "booking": "booking",
+      "contact": "client"
+    },
+    "hi-IN": {
+      "business": "सैलून",
+      "category": "सेवा समूह",
+      "resource": "स्टाइलिस्ट",
+      "service": "सेवा",
+      "booking": "बुकिंग",
+      "contact": "क्लाइंट"
+    },
+    "te-IN": {
+      "business": "సెలూన్",
+      "category": "సేవల విభాగం",
+      "resource": "స్టైలిస్ట్",
+      "service": "సర్వీస్",
+      "booking": "బుకింగ్",
+      "contact": "క్లయింట్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your client profile.",
+      "availability": "Checking stylist availability.",
+      "book": "Confirming your booking.",
+      "reschedule": "Updating your booking.",
+      "cancel": "Cancelling your booking."
+    },
+    "hi-IN": {
+      "lookup": "आपकी जानकारी देख रही हूँ।",
+      "availability": "स्टाइलिस्ट का समय देख रही हूँ।",
+      "book": "आपकी बुकिंग कर रही हूँ।",
+      "reschedule": "बुकिंग बदल रही हूँ।",
+      "cancel": "बुकिंग रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ వివరాలు చూస్తున్నాను.",
+      "availability": "స్టైలిస్ట్ సమయం చూస్తున్నాను.",
+      "book": "మీ బుకింగ్ చేస్తున్నాను.",
+      "reschedule": "బుకింగ్ మారుస్తున్నాను.",
+      "cancel": "బుకింగ్ రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Be warm and upbeat. Identify walk-in or returning clients by 10-digit phone number (name optional). Help choose a service group, stylist, and time slot. Read back the stylist, service, date, and time and ask to confirm before creating, moving, or cancelling a booking.",
+  "starter_categories": [
+    "Hair",
+    "Skin",
+    "Grooming"
+  ],
+  "starter_resources": [
+    {
+      "name": "Riya",
+      "category": "Hair"
+    },
+    {
+      "name": "Aarav",
+      "category": "Grooming"
+    }
+  ],
+  "starter_services": [
+    {
+      "name": "Haircut & Styling",
+      "duration_minutes": 45,
+      "price": 700
+    },
+    {
+      "name": "Facial Glow",
+      "duration_minutes": 60,
+      "price": 1500
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "policy",
+      "title": "Cancellation",
+      "content": "Free reschedule or cancel up to 2 hours before your slot."
+    }
+  ]
+}

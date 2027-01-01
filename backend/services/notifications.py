@@ -157,6 +157,25 @@ def _run_bg(fn, *args):
     threading.Thread(target=fn, args=args, daemon=True).start()
 
 
+def send_custom_whatsapp(to_phone: str, body: str) -> dict:
+    """Queue a short WhatsApp message via the configured provider (Twilio or Meta Cloud API)."""
+    text = (body or "").strip()
+    digits = _format_whatsapp_digits(to_phone)
+    if not digits or len(digits) < 10:
+        return {"success": False, "message": "Valid phone number is required."}
+    if not text:
+        return {"success": False, "message": "Message text is required."}
+    meta = _load_meta_whatsapp_config()
+    if meta:
+        _run_bg(_send_meta_whatsapp, to_phone, text)
+        return {"success": True, "provider": "meta", "queued": True}
+    twilio = _load_twilio_config()
+    if twilio:
+        _run_bg(_send_twilio, to_phone, text)
+        return {"success": True, "provider": "twilio", "queued": True}
+    return {"success": False, "message": "WhatsApp is not configured yet."}
+
+
 def notify_appointment_event(
     event: str,
     *,

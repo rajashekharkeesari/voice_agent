@@ -153,3 +153,41 @@ def render_lookup_reply(
     if tool_name == "identify_patient":
         return _render_identify(result, language)
     return None
+
+
+def render_generic_lookup_reply(
+    tool_name: str,
+    result: dict | None,
+    business_type: str = "service_desk",
+    language: str = "en-IN",
+) -> str | None:
+    """Deterministic spoken reply for generic tools using the template vocabulary."""
+    if not isinstance(result, dict) or result.get("needs_confirmation") or result.get("wait_for_caller"):
+        return None
+    from backend.services.template_service import get_vocabulary
+
+    vocab = get_vocabulary(business_type, language)
+    if tool_name == "list_resources" and result.get("success"):
+        names = [r.get("name") for r in (result.get("resources") or [])[:5] if r.get("name")]
+        if not names:
+            return f"No {vocab['resource']} options are currently listed."
+        joined = _join_and(names, language)
+        if language == "hi-IN":
+            return f"उपलब्ध {vocab['resource']}: {joined}। आप किसे चुनना चाहेंगे?"
+        if language == "te-IN":
+            return f"అందుబాటులో ఉన్న {vocab['resource']}: {joined}. మీరు దేన్ని ఎంచుకోవాలి?"
+        return f"Available {vocab['resource']} options: {joined}. Which one would you like?"
+    if tool_name == "search_catalog" and result.get("success"):
+        items = (result.get("items") or [])[:3]
+        if not items:
+            return f"No matching {vocab['resource']} was found. Would you like to adjust your criteria?"
+        titles = _join_and([i.get("title", "") for i in items if i.get("title")], language)
+        return f"I found {titles}. Would you like details or to schedule a {vocab['booking']}?"
+    if tool_name == "identify_contact":
+        if result.get("found"):
+            name = str((result.get("contact") or {}).get("name") or "").strip()
+            greet = f"Welcome back, {name}. " if name else "I found your profile. "
+            return f"{greet}How can I help with your {vocab['booking']}?"
+        if result.get("reason") == "no_phone_match":
+            return f"No {vocab['contact']} profile was found for that number. Would you like me to create one?"
+    return None

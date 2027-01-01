@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 from backend.models.call_state import CallState
@@ -24,6 +25,8 @@ CALL_STATE_FIELDS = (
     "language",
     "stage",
     "confirmed",
+    "owner_id",
+    "slots_json",
 )
 
 
@@ -46,9 +49,24 @@ class CallStateService:
         """Return the saved state, creating an empty one on first use."""
         return self._to_dict(self._get_or_create(thread_id))
 
-    def update(self, thread_id: str, **fields) -> dict:
-        """Save the given fields. Empty values ("" or None) are ignored."""
+    def update(self, thread_id: str, owner_id: int | None = None, **fields) -> dict:
+        """Save the given fields. Empty values ("" or None) are ignored.
+
+        If `slots` (dict) is passed, merge it into `slots_json` safely.
+        """
         row = self._get_or_create(thread_id)
+        if owner_id is not None and not row.owner_id:
+            row.owner_id = owner_id
+        incoming_slots = fields.pop("slots", None)
+        if isinstance(incoming_slots, dict) and incoming_slots:
+            try:
+                current = json.loads(row.slots_json or "{}")
+                if not isinstance(current, dict):
+                    current = {}
+            except (TypeError, ValueError):
+                current = {}
+            current.update({k: v for k, v in incoming_slots.items() if v not in (None, "")})
+            row.slots_json = json.dumps(current)
         for name, value in fields.items():
             if name in CALL_STATE_FIELDS and value not in (None, ""):
                 setattr(row, name, value)
@@ -78,4 +96,9 @@ class CallStateService:
         data = {"thread_id": row.thread_id, "last_updated": row.last_updated}
         for name in CALL_STATE_FIELDS:
             data[name] = getattr(row, name)
+        try:
+            parsed = json.loads(row.slots_json or "{}")
+            data["slots"] = parsed if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            data["slots"] = {}
         return data

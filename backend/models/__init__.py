@@ -13,6 +13,20 @@ from backend.models.hospital_closures import HospitalClosures
 from backend.models.user import User
 from backend.models.integration_config import IntegrationConfig
 from backend.models.agent_profile import AgentProfile, KnowledgeEntry
+from backend.models.audit_log import AuditLog
+from backend.models.business import (
+    Booking,
+    Business,
+    BusinessClosure,
+    BusinessHours,
+    CatalogItem,
+    Category,
+    Contact,
+    Resource,
+    Service,
+    Slot,
+)
+from backend.models.channel_number import ChannelNumber
 from backend.models.custom_tool import CustomTool
 from backend.models.call_state import CallState
 from backend.models.callback_request import CallbackRequest
@@ -33,6 +47,18 @@ __all__ = [
     "IntegrationConfig",
     "AgentProfile",
     "KnowledgeEntry",
+    "AuditLog",
+    "Business",
+    "BusinessHours",
+    "BusinessClosure",
+    "Category",
+    "Resource",
+    "Service",
+    "Slot",
+    "Contact",
+    "Booking",
+    "CatalogItem",
+    "ChannelNumber",
     "CustomTool",
     "CallState",
     "CallbackRequest",

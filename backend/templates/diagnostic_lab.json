@@ -1,0 +1,120 @@
+{
+  "business_type": "diagnostic_lab",
+  "version": 1,
+  "display_name": "Diagnostic Lab",
+  "has_bookings": true,
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number"
+  ],
+  "booking_rules": {
+    "duration_minutes": 15,
+    "lead_time_minutes": 60,
+    "cancellation_window_hours": 2,
+    "capacity": 5
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "search_catalog",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "diagnostic lab",
+      "category": "test group",
+      "resource": "collection slot",
+      "service": "test",
+      "booking": "test booking",
+      "contact": "customer"
+    },
+    "hi-IN": {
+      "business": "डायग्नोस्टिक लैब",
+      "category": "टेस्ट ग्रुप",
+      "resource": "सैंपल स्लॉट",
+      "service": "टेस्ट",
+      "booking": "टेस्ट बुकिंग",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "డయాగ్నోస్టిక్ ల్యాబ్",
+      "category": "పరీక్షల విభాగం",
+      "resource": "సాంపిల్ స్లాట్",
+      "service": "టెస్ట్",
+      "booking": "టెస్ట్ బుకింగ్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your details.",
+      "availability": "Checking collection slots.",
+      "book": "Booking your test.",
+      "reschedule": "Updating your test slot.",
+      "cancel": "Cancelling your test booking."
+    },
+    "hi-IN": {
+      "lookup": "आपकी जानकारी देख रही हूँ।",
+      "availability": "सैंपल स्लॉट देख रही हूँ।",
+      "book": "टेस्ट बुक कर रही हूँ।",
+      "reschedule": "समय बदल रही हूँ।",
+      "cancel": "बुकिंग रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ వివరాలు చూస్తున్నాను.",
+      "availability": "సాంపిల్ స్లాట్లు చూస్తున్నాను.",
+      "book": "టెస్ట్ బుక్ చేస్తున్నాను.",
+      "reschedule": "సమయం మారుస్తున్నాను.",
+      "cancel": "బుకింగ్ రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Help callers find tests, fasting prep, home sample collection, and book collection slots. Confirm phone number, test name, date, and time before confirming, moving, or cancelling any test booking.",
+  "starter_categories": [
+    "Blood Tests",
+    "Imaging",
+    "Health Packages"
+  ],
+  "starter_resources": [
+    {
+      "name": "Morning Collection Bay",
+      "category": "Blood Tests"
+    }
+  ],
+  "starter_services": [
+    {
+      "name": "Complete Blood Count",
+      "duration_minutes": 15,
+      "price": 450
+    },
+    {
+      "name": "Lipid Profile",
+      "duration_minutes": 15,
+      "price": 750
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "prep",
+      "title": "Fasting Prep",
+      "content": "Fast 10-12 hours overnight for fasting blood sugar and lipid profile; plain water is allowed."
+    }
+  ]
+}

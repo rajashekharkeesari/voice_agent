@@ -91,6 +91,16 @@ async def _startup_warm_up():
 SESSIONS_API_KEY = os.getenv("SESSIONS_API_KEY", "")
 
 
+def current_user(authorization: str | None) -> dict:
+    """Resolve the authenticated tenant user from Authorization Bearer token (401 otherwise)."""
+    from backend.services.auth_service import get_user_from_authorization
+
+    user = get_user_from_authorization(authorization)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in with a valid access token")
+    return user
+
+
 def _check_sessions_key(authorization: str | None):
     if not SESSIONS_API_KEY:
         return
@@ -101,6 +111,34 @@ def _check_sessions_key(authorization: str | None):
     if get_user_from_authorization(authorization) is not None:
         return
     raise HTTPException(status_code=401, detail="Please sign in or provide a valid sessions key")
+
+
+def _owned_agent_or_404(user: dict, agent_id: int) -> dict:
+    from backend.services.knowledge_service import get_owned_agent
+
+    agent = get_owned_agent(user["id"], agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent profile not found")
+    return agent
+
+
+def _owned_knowledge_or_404(user: dict, entry_id: int) -> dict:
+    from backend.services.knowledge_service import get_owned_knowledge_entry
+
+    entry = get_owned_knowledge_entry(user["id"], entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    return entry
+
+
+def _owned_tool_or_404(user: dict, tool_id: int) -> dict:
+    from backend.services.custom_tools_service import get_custom_tool
+    from backend.services.knowledge_service import get_owned_agent
+
+    spec = get_custom_tool(tool_id)
+    if spec is None or get_owned_agent(user["id"], spec["agent_id"]) is None:
+        raise HTTPException(status_code=404, detail="Custom tool not found")
+    return spec
 
 
 # Middleware: gzip compression, per-IP rate limits, security headers, response timing, and ETags.
@@ -222,16 +260,19 @@ def list_sessions(
     limit: int = 50,
     offset: int = 0,
     paginated: bool = False,
+    agent_id: int | None = None,
     authorization: str | None = Header(default=None),
 ):
-    """The latest sessions, newest first, with optional limit/offset pagination."""
-    _check_sessions_key(authorization)
+    """The latest sessions owned by the signed-in user, newest first."""
+    user = current_user(authorization)
+    if agent_id is not None:
+        _owned_agent_or_404(user, agent_id)
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
     with get_session() as db:
         svc = SessionLogService(db)
-        items = svc.list_sessions(limit=safe_limit, offset=safe_offset)
-        total = svc.count_sessions()
+        items = svc.list_sessions(limit=safe_limit, offset=safe_offset, owner_id=user["id"], agent_id=agent_id)
+        total = svc.count_sessions(owner_id=user["id"], agent_id=agent_id)
     response.headers["X-Total-Count"] = str(total)
     if paginated:
         return {
@@ -245,19 +286,27 @@ def list_sessions(
 
 
 @runner_app.get("/api/sessions/slo")
-def sessions_slo(limit: int = 10, authorization: str | None = Header(default=None)):
+def sessions_slo(
+    limit: int = 10,
+    agent_id: int | None = None,
+    authorization: str | None = Header(default=None),
+):
     """Per-turn-type (zero-LLM, LLM no-tool, LLM + tool) and per-model p50/p90/p95 SLOs."""
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
+    if agent_id is not None:
+        _owned_agent_or_404(user, agent_id)
     with get_session() as db:
-        return SessionLogService(db).get_slo_summary(limit_sessions=limit)
+        return SessionLogService(db).get_slo_summary(
+            limit_sessions=limit, owner_id=user["id"], agent_id=agent_id
+        )
 
 
 @runner_app.get("/api/sessions/{session_id}")
 def session_details(session_id: int, authorization: str | None = Header(default=None)):
-    """One session with every response: conversation, tools, latency and cost."""
-    _check_sessions_key(authorization)
+    """One owned session with every response: conversation, tools, latency and cost."""
+    user = current_user(authorization)
     with get_session() as db:
-        details = SessionLogService(db).get_session(session_id)
+        details = SessionLogService(db).get_session(session_id, owner_id=user["id"])
     if details is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return details
@@ -298,14 +347,133 @@ def verify_whatsapp_webhook(
 
 @runner_app.post("/webhooks/whatsapp")
 async def receive_whatsapp_webhook(request: Request):
-    """Receive incoming Meta WhatsApp Cloud API messages and delivery statuses."""
+    """Receive incoming Meta WhatsApp Cloud API events (verifies signature and number mapping)."""
+    import hmac
+
+    raw_body = await request.body()
+    app_secret = os.getenv("WHATSAPP_APP_SECRET", "").strip()
+    if app_secret:
+        sig_header = (request.headers.get("x-hub-signature-256") or "").strip()
+        expected = "sha256=" + hmac.new(app_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        if not sig_header or not secrets.compare_digest(sig_header, expected):
+            raise HTTPException(status_code=401, detail="Invalid webhook signature")
     try:
-        payload = await request.json()
+        import json as _json
+
+        payload = _json.loads(raw_body.decode("utf-8") or "{}")
     except Exception:  # noqa: BLE001
         payload = {}
     entries = payload.get("entry") if isinstance(payload, dict) else []
-    logger.info("WhatsApp webhook received ({} entries).", len(entries) if isinstance(entries, list) else 0)
-    return {"status": "ok"}
+    mapped_count = 0
+    if isinstance(entries, list):
+        from backend.services.tenant_context import resolve_agent_by_number
+
+        for entry in entries:
+            for change in (entry or {}).get("changes") or []:
+                value = (change or {}).get("value") or {}
+                meta = value.get("metadata") or {}
+                business_num = str(meta.get("display_phone_number") or meta.get("phone_number_id") or "")
+                if business_num and resolve_agent_by_number("whatsapp", business_num) is not None:
+                    mapped_count += 1
+    logger.info(
+        "WhatsApp webhook received ({} entries, {} mapped).",
+        len(entries) if isinstance(entries, list) else 0,
+        mapped_count,
+    )
+    return {"status": "ok", "mapped": mapped_count}
+
+
+class _ChannelNumberBody(_BaseModel):
+    agent_id: int
+    channel: str  # phone | sip | whatsapp
+    number: str
+
+
+@runner_app.get("/api/channel-numbers")
+def api_list_channel_numbers(authorization: str | None = Header(default=None)):
+    """List inbound phone/SIP/WhatsApp number-to-agent mappings for the signed-in user."""
+    user = current_user(authorization)
+    from backend.models.channel_number import ChannelNumber
+
+    with get_session() as db:
+        rows = (
+            db.query(ChannelNumber)
+            .filter(ChannelNumber.owner_id == user["id"])
+            .order_by(ChannelNumber.id.desc())
+            .all()
+        )
+        return [
+            {
+                "id": r.id,
+                "owner_id": r.owner_id,
+                "agent_id": r.agent_id,
+                "channel": r.channel,
+                "number": r.number,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+
+
+@runner_app.post("/api/channel-numbers")
+def api_create_channel_number(body: _ChannelNumberBody, authorization: str | None = Header(default=None)):
+    """Map a phone/SIP/WhatsApp number to one of the signed-in user's agents."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, body.agent_id)
+    channel = (body.channel or "").strip().lower()
+    if channel not in ("phone", "sip", "whatsapp"):
+        raise HTTPException(status_code=400, detail="channel must be phone, sip, or whatsapp")
+    digits = "".join(ch for ch in (body.number or "") if ch.isdigit())
+    if len(digits) < 6:
+        raise HTTPException(status_code=400, detail="Please enter a valid phone number or channel ID")
+    from datetime import datetime, timezone
+    from backend.models.channel_number import ChannelNumber
+
+    with get_session() as db:
+        existing = (
+            db.query(ChannelNumber)
+            .filter(ChannelNumber.channel == channel, ChannelNumber.number == digits)
+            .first()
+        )
+        if existing is not None:
+            if existing.owner_id != user["id"]:
+                raise HTTPException(status_code=409, detail="This number is already mapped to another account")
+            existing.agent_id = body.agent_id
+            db.commit()
+            row = existing
+        else:
+            row = ChannelNumber(
+                owner_id=user["id"],
+                agent_id=body.agent_id,
+                channel=channel,
+                number=digits,
+                created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            )
+            db.add(row)
+            db.commit()
+        return {
+            "id": row.id,
+            "owner_id": row.owner_id,
+            "agent_id": row.agent_id,
+            "channel": row.channel,
+            "number": row.number,
+            "created_at": row.created_at,
+        }
+
+
+@runner_app.delete("/api/channel-numbers/{mapping_id}")
+def api_delete_channel_number(mapping_id: int, authorization: str | None = Header(default=None)):
+    """Remove a number-to-agent mapping owned by the signed-in user."""
+    user = current_user(authorization)
+    from backend.models.channel_number import ChannelNumber
+
+    with get_session() as db:
+        row = db.get(ChannelNumber, mapping_id)
+        if row is None or row.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Channel mapping not found")
+        db.delete(row)
+        db.commit()
+    return {"ok": True}
 
 
 @runner_app.get("/api/integrations/inbound/lookup")
@@ -320,14 +488,166 @@ def api_inbound_lookup(phone_number: str, authorization: str | None = Header(def
     return {"found": True, **match}
 
 
+@runner_app.get("/api/templates")
+def api_list_templates(authorization: str | None = Header(default=None)):
+    """Return all validated business-type templates (vocabularies, flows, enabled tools)."""
+    current_user(authorization)
+    from backend.services.template_service import list_templates
+
+    return list_templates()
+
+
+@runner_app.get("/api/packs")
+def api_list_packs(authorization: str | None = Header(default=None)):
+    """List all published domain packs and their available versions."""
+    current_user(authorization)
+    from backend.services.domain_pack import list_pack_versions, list_packs, load_pack
+
+    out = []
+    for pid in list_packs():
+        versions = list_pack_versions(pid)
+        latest = load_pack(pid, versions[-1])
+        out.append({
+            "pack_id": pid,
+            "versions": versions,
+            "latest_version": versions[-1],
+            "display_name": latest.display_name,
+            "has_bookings": latest.has_bookings,
+            "tool_count": len(latest.enabled_tools),
+            "slot_count": len(latest.slots),
+            "guardrail_count": len(latest.guardrails),
+        })
+    return out
+
+
+@runner_app.get("/api/packs/{pack_id}/diff")
+def api_pack_diff(
+    pack_id: str,
+    from_version: int,
+    to_version: int,
+    authorization: str | None = Header(default=None),
+):
+    """Preview differences (slots, tools, guardrails, persona) between two pack versions."""
+    current_user(authorization)
+    from backend.services.domain_pack import pack_diff
+
+    try:
+        return pack_diff(pack_id, from_version, to_version)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+class _PackDraftBody(_BaseModel):
+    pack_id: str
+    display_name: str
+    has_bookings: bool = False
+    slots: list[dict] = []
+    guardrails: list[str] = []
+    persona: dict = {}
+    enabled_tools: list[str] = []
+    allowed_tenant_tools: list[str] | None = None
+
+
+@runner_app.post("/api/packs/draft")
+def api_draft_pack(body: _PackDraftBody, authorization: str | None = Header(default=None)):
+    """Validate a guided custom pack draft before owner approval (never weakens platform rules)."""
+    current_user(authorization)
+    from backend.services.domain_pack import load_pack, validate_pack
+    from backend.services.guardrails import sanitize_tenant_text
+
+    base = load_pack("generic", 1).to_dict()
+    safe_tools = list(body.enabled_tools or base["enabled_tools"])
+    if body.allowed_tenant_tools is not None:
+        allowed = set(body.allowed_tenant_tools)
+        disallowed = [t for t in safe_tools if t not in allowed]
+        if disallowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Draft includes tools not enabled by tenant: {', '.join(disallowed)}",
+            )
+    clean_guardrails = [
+        {"id": f"{body.pack_id.strip().lower()}.g{i}", "text": sanitize_tenant_text(g, 300), "check": ""}
+        for i, g in enumerate(body.guardrails or [], start=1)
+        if sanitize_tenant_text(g, 300)
+    ]
+    raw = {
+        **base,
+        "pack_id": body.pack_id.strip().lower(),
+        "version": 1,
+        "display_name": body.display_name.strip(),
+        "has_bookings": bool(body.has_bookings),
+        "slots": body.slots or base["slots"],
+        "enabled_tools": safe_tools,
+        "guardrails": clean_guardrails or base["guardrails"],
+        "persona": {**base["persona"], **(body.persona or {})},
+    }
+    try:
+        validated = validate_pack(raw)
+        return {"valid": True, "requires_owner_review": True, "pack": validated.to_dict()}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+class _PersonaPreviewBody(_BaseModel):
+    tone: str | None = None
+    formality: str | None = None
+    verbosity: str | None = None
+    max_reply_chars: int | None = None
+    pace: str | None = None
+    confirm_style: str | None = None
+    filler_set: str | None = None
+    voice: str | None = None
+    tts_speed: float | None = None
+    greeting: str | None = None
+    language_mix: str | None = None
+
+
+@runner_app.post("/api/agents/{agent_id}/persona-preview")
+def api_persona_preview(
+    agent_id: int,
+    body: _PersonaPreviewBody,
+    authorization: str | None = Header(default=None),
+):
+    """Render an owned agent's greeting and 3 sample replies from persona settings."""
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.services.persona_service import render_persona_preview
+
+    overrides = {k: v for k, v in body.model_dump().items() if v is not None}
+    try:
+        return render_persona_preview(
+            agent["business_name"],
+            agent["agent_name"],
+            agent["business_type"],
+            overrides,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@runner_app.get("/api/audit-logs")
+def api_list_audit_logs(limit: int = 50, authorization: str | None = Header(default=None)):
+    """Return tenant-scoped configuration audit logs (no secrets or transcripts)."""
+    user = current_user(authorization)
+    from backend.services.audit_service import list_audit_events
+
+    return list_audit_events(user["id"], limit=limit)
+
+
 @runner_app.get("/api/callbacks")
 def list_callbacks(authorization: str | None = Header(default=None)):
-    """Pending and completed human callback requests, newest first."""
-    _check_sessions_key(authorization)
+    """Pending and completed human callback requests for the signed-in user."""
+    user = current_user(authorization)
     from backend.models.callback_request import CallbackRequest
 
     with get_session() as db:
-        rows = db.query(CallbackRequest).order_by(CallbackRequest.id.desc()).limit(50).all()
+        rows = (
+            db.query(CallbackRequest)
+            .filter(CallbackRequest.owner_id == user["id"])
+            .order_by(CallbackRequest.id.desc())
+            .limit(50)
+            .all()
+        )
         return [
             {
                 "id": r.id,
@@ -525,7 +845,7 @@ async def transfer_call(
     If it's a browser test call or SIP isn't configured, logs a priority
     callback request so staff still receive the handoff immediately.
     """
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.telephony import transfer_sip_call
 
     if room_name and participant_identity:
@@ -570,6 +890,8 @@ class _AgentCreateBody(_BaseModel):
     custom_instructions: str = ""
     voice: str = "Avinash"
     activate: bool = True
+    use_builtin_db: bool = True
+    persona: dict | None = None
 
 
 class _KnowledgeCreateBody(_BaseModel):
@@ -663,6 +985,8 @@ def api_create_agent(body: _AgentCreateBody, authorization: str | None = Header(
             custom_instructions=body.custom_instructions,
             voice=body.voice,
             activate=body.activate,
+            use_builtin_db=body.use_builtin_db,
+            persona=body.persona,
             owner_id=user["id"] if user is not None else None,
         )
     except ValueError as error:
@@ -671,11 +995,11 @@ def api_create_agent(body: _AgentCreateBody, authorization: str | None = Header(
 
 @runner_app.post("/api/agents/{agent_id}/activate")
 def api_activate_agent(agent_id: int, authorization: str | None = Header(default=None)):
-    """Set which agent profile is active for new calls."""
-    _check_sessions_key(authorization)
+    """Set which agent profile is default for the signed-in user."""
+    user = current_user(authorization)
     from backend.services.knowledge_service import activate_agent
 
-    agent = activate_agent(agent_id)
+    agent = activate_agent(agent_id, owner_id=user["id"])
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent profile not found")
     return agent
@@ -683,8 +1007,9 @@ def api_activate_agent(agent_id: int, authorization: str | None = Header(default
 
 @runner_app.get("/api/agents/{agent_id}/knowledge")
 def api_list_knowledge(agent_id: int, authorization: str | None = Header(default=None)):
-    """List knowledge base entries for an agent profile."""
-    _check_sessions_key(authorization)
+    """List knowledge base entries for an owned agent profile."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
     from backend.services.knowledge_service import list_knowledge_entries
 
     return list_knowledge_entries(agent_id)
@@ -692,8 +1017,9 @@ def api_list_knowledge(agent_id: int, authorization: str | None = Header(default
 
 @runner_app.post("/api/agents/{agent_id}/knowledge")
 def api_add_knowledge(agent_id: int, body: _KnowledgeCreateBody, authorization: str | None = Header(default=None)):
-    """Add a FAQ / pricing / policy / directions entry to an agent's knowledge base."""
-    _check_sessions_key(authorization)
+    """Add a FAQ / pricing / policy / directions entry to an owned agent's knowledge base."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
     from backend.services.knowledge_service import add_knowledge_entry
 
     try:
@@ -704,6 +1030,297 @@ def api_add_knowledge(agent_id: int, body: _KnowledgeCreateBody, authorization: 
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
+# ---- Generic Business Data CRUD (resources, services, slots, catalog) ----
+def _ensure_agent_business(db, owner_id: int, agent: dict):
+    from backend.models.business import Business
+
+    biz = (
+        db.query(Business)
+        .filter(Business.owner_id == owner_id, Business.agent_id == agent["id"])
+        .first()
+    )
+    if biz is None:
+        biz = Business(
+            owner_id=owner_id,
+            agent_id=agent["id"],
+            name=agent.get("business_name") or "Business",
+            business_type=agent.get("business_type") or "service_desk",
+        )
+        db.add(biz)
+        db.commit()
+        db.refresh(biz)
+    return biz
+
+
+class _ResourceCreateBody(_BaseModel):
+    name: str
+    resource_type: str = "staff"
+
+
+class _ServiceCreateBody(_BaseModel):
+    name: str
+    duration_minutes: int = 30
+    price: float = 0.0
+    description: str = ""
+
+
+class _SlotCreateBody(_BaseModel):
+    resource_id: int
+    date: str  # YYYY-MM-DD
+    start_time: str  # HH:MM
+    end_time: str  # HH:MM
+    capacity: int = 1
+
+
+class _CatalogCreateBody(_BaseModel):
+    title: str
+    item_type: str = "listing"
+    locality: str = ""
+    category: str = ""
+    price: float = 0.0
+    description: str = ""
+
+
+@runner_app.get("/api/agents/{agent_id}/resources")
+def api_list_resources(agent_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Resource
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        rows = db.query(Resource).filter(Resource.owner_id == user["id"], Resource.business_id == biz.id).order_by(Resource.id.desc()).all()
+        return [{"id": r.id, "name": r.name, "resource_type": r.resource_type or "staff"} for r in rows]
+
+
+@runner_app.post("/api/agents/{agent_id}/resources")
+def api_create_resource(agent_id: int, body: _ResourceCreateBody, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required")
+    from backend.models.business import Resource
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        row = Resource(owner_id=user["id"], business_id=biz.id, name=name, resource_type=(body.resource_type or "staff").strip())
+        db.add(row)
+        db.commit()
+        return {"id": row.id, "name": row.name, "resource_type": row.resource_type}
+
+
+@runner_app.delete("/api/agents/{agent_id}/resources/{resource_id}")
+def api_delete_resource(agent_id: int, resource_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Resource
+
+    with get_session() as db:
+        row = db.get(Resource, resource_id)
+        if row is None or row.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Resource not found")
+        db.delete(row)
+        db.commit()
+    return {"deleted": True}
+
+
+@runner_app.get("/api/agents/{agent_id}/services")
+def api_list_services(agent_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Service
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        rows = db.query(Service).filter(Service.owner_id == user["id"], Service.business_id == biz.id).order_by(Service.id.desc()).all()
+        return [{"id": r.id, "name": r.name, "duration_minutes": r.duration_minutes, "price": r.price, "description": r.description or ""} for r in rows]
+
+
+@runner_app.post("/api/agents/{agent_id}/services")
+def api_create_service(agent_id: int, body: _ServiceCreateBody, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="name is required")
+    from backend.models.business import Service
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        row = Service(owner_id=user["id"], business_id=biz.id, name=name, duration_minutes=max(5, int(body.duration_minutes or 30)), price=float(body.price or 0.0), description=(body.description or "").strip())
+        db.add(row)
+        db.commit()
+        return {"id": row.id, "name": row.name, "duration_minutes": row.duration_minutes, "price": row.price, "description": row.description}
+
+
+@runner_app.delete("/api/agents/{agent_id}/services/{service_id}")
+def api_delete_service(agent_id: int, service_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Service
+
+    with get_session() as db:
+        row = db.get(Service, service_id)
+        if row is None or row.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Service not found")
+        db.delete(row)
+        db.commit()
+    return {"deleted": True}
+
+
+@runner_app.get("/api/agents/{agent_id}/slots")
+def api_list_generic_slots(agent_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Slot
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        rows = db.query(Slot).filter(Slot.owner_id == user["id"], Slot.business_id == biz.id).order_by(Slot.date.desc(), Slot.start_time.asc()).limit(100).all()
+        return [
+            {
+                "id": r.id,
+                "resource_id": r.resource_id,
+                "date": r.date.isoformat(),
+                "start_time": r.start_time.strftime("%H:%M"),
+                "end_time": r.end_time.strftime("%H:%M"),
+                "status": r.status,
+                "capacity": r.capacity,
+            }
+            for r in rows
+        ]
+
+
+@runner_app.post("/api/agents/{agent_id}/slots")
+def api_create_generic_slot(agent_id: int, body: _SlotCreateBody, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from datetime import datetime as _dt
+    from backend.models.business import Resource, Slot
+
+    try:
+        slot_date = _dt.strptime(body.date.strip(), "%Y-%m-%d").date()
+        start_t = _dt.strptime(body.start_time.strip(), "%H:%M").time()
+        end_t = _dt.strptime(body.end_time.strip(), "%H:%M").time()
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail="Use YYYY-MM-DD for date and HH:MM for times") from error
+    with get_session() as db:
+        res = db.get(Resource, body.resource_id)
+        if res is None or res.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Resource not found")
+        biz = _ensure_agent_business(db, user["id"], agent)
+        row = Slot(
+            owner_id=user["id"],
+            business_id=biz.id,
+            resource_id=res.id,
+            date=slot_date,
+            start_time=start_t,
+            end_time=end_t,
+            status="available",
+            capacity=max(1, int(body.capacity or 1)),
+        )
+        db.add(row)
+        db.commit()
+        return {
+            "id": row.id,
+            "resource_id": row.resource_id,
+            "date": row.date.isoformat(),
+            "start_time": row.start_time.strftime("%H:%M"),
+            "end_time": row.end_time.strftime("%H:%M"),
+            "status": row.status,
+            "capacity": row.capacity,
+        }
+
+
+@runner_app.delete("/api/agents/{agent_id}/slots/{slot_id}")
+def api_delete_generic_slot(agent_id: int, slot_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
+    from backend.models.business import Slot
+
+    with get_session() as db:
+        row = db.get(Slot, slot_id)
+        if row is None or row.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Slot not found")
+        db.delete(row)
+        db.commit()
+    return {"deleted": True}
+
+
+@runner_app.get("/api/agents/{agent_id}/catalog")
+def api_list_catalog(agent_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    from backend.models.business import CatalogItem
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        rows = db.query(CatalogItem).filter(CatalogItem.owner_id == user["id"], CatalogItem.business_id == biz.id).order_by(CatalogItem.id.desc()).all()
+        return [
+            {
+                "id": r.id,
+                "title": r.title,
+                "item_type": r.item_type,
+                "locality": r.locality or "",
+                "category": r.category or "",
+                "price": r.price,
+                "description": r.description or "",
+            }
+            for r in rows
+        ]
+
+
+@runner_app.post("/api/agents/{agent_id}/catalog")
+def api_create_catalog_item(agent_id: int, body: _CatalogCreateBody, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    agent = _owned_agent_or_404(user, agent_id)
+    title = (body.title or "").strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="title is required")
+    from backend.models.business import CatalogItem
+
+    with get_session() as db:
+        biz = _ensure_agent_business(db, user["id"], agent)
+        row = CatalogItem(
+            owner_id=user["id"],
+            business_id=biz.id,
+            agent_id=agent["id"],
+            title=title,
+            item_type=(body.item_type or "listing").strip(),
+            locality=(body.locality or "").strip(),
+            category=(body.category or "").strip(),
+            price=float(body.price or 0.0),
+            description=(body.description or "").strip(),
+        )
+        db.add(row)
+        db.commit()
+        return {
+            "id": row.id,
+            "title": row.title,
+            "item_type": row.item_type,
+            "locality": row.locality,
+            "category": row.category,
+            "price": row.price,
+            "description": row.description,
+        }
+
+
+@runner_app.delete("/api/agents/{agent_id}/catalog/{item_id}")
+def api_delete_catalog_item(agent_id: int, item_id: int, authorization: str | None = Header(default=None)):
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
+    from backend.models.business import CatalogItem
+
+    with get_session() as db:
+        row = db.get(CatalogItem, item_id)
+        if row is None or row.owner_id != user["id"]:
+            raise HTTPException(status_code=404, detail="Catalog item not found")
+        db.delete(row)
+        db.commit()
+    return {"deleted": True}
+
+
 class _AgentUpdateBody(_BaseModel):
     business_name: str | None = None
     agent_name: str | None = None
@@ -711,6 +1328,8 @@ class _AgentUpdateBody(_BaseModel):
     greeting_text: str | None = None
     custom_instructions: str | None = None
     voice: str | None = None
+    use_builtin_db: bool | None = None
+    persona: dict | None = None
 
 
 class _KnowledgeUpdateBody(_BaseModel):
@@ -721,8 +1340,9 @@ class _KnowledgeUpdateBody(_BaseModel):
 
 @runner_app.patch("/api/agents/{agent_id}")
 def api_update_agent(agent_id: int, body: _AgentUpdateBody, authorization: str | None = Header(default=None)):
-    """Edit an existing agent profile's name, business, greeting, or instructions."""
-    _check_sessions_key(authorization)
+    """Edit an owned agent profile's name, business, greeting, or instructions."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
     from backend.services.knowledge_service import update_agent
 
     try:
@@ -734,6 +1354,8 @@ def api_update_agent(agent_id: int, body: _AgentUpdateBody, authorization: str |
             greeting_text=body.greeting_text,
             custom_instructions=body.custom_instructions,
             voice=body.voice,
+            use_builtin_db=body.use_builtin_db,
+            persona=body.persona,
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
@@ -744,8 +1366,9 @@ def api_update_agent(agent_id: int, body: _AgentUpdateBody, authorization: str |
 
 @runner_app.patch("/api/knowledge/{entry_id}")
 def api_update_knowledge(entry_id: int, body: _KnowledgeUpdateBody, authorization: str | None = Header(default=None)):
-    """Edit an existing knowledge base entry."""
-    _check_sessions_key(authorization)
+    """Edit an owned knowledge base entry."""
+    user = current_user(authorization)
+    _owned_knowledge_or_404(user, entry_id)
     from backend.services.knowledge_service import update_knowledge_entry
 
     try:
@@ -764,8 +1387,9 @@ def api_update_knowledge(entry_id: int, body: _KnowledgeUpdateBody, authorizatio
 
 @runner_app.delete("/api/knowledge/{entry_id}")
 def api_delete_knowledge(entry_id: int, authorization: str | None = Header(default=None)):
-    """Delete a knowledge base entry."""
-    _check_sessions_key(authorization)
+    """Delete an owned knowledge base entry."""
+    user = current_user(authorization)
+    _owned_knowledge_or_404(user, entry_id)
     from backend.services.knowledge_service import delete_knowledge_entry
 
     if not delete_knowledge_entry(entry_id):
@@ -782,6 +1406,7 @@ class _CustomToolCreateBody(_BaseModel):
     headers: dict = {}
     parameters: list[dict] = []
     timeout_seconds: int = 10
+    risk_class: str = "write"
     enabled: bool = True
 
 
@@ -793,6 +1418,7 @@ class _CustomToolUpdateBody(_BaseModel):
     headers: dict | None = None
     parameters: list[dict] | None = None
     timeout_seconds: int | None = None
+    risk_class: str | None = None
     enabled: bool | None = None
 
 
@@ -835,17 +1461,19 @@ async def api_list_mcp_tools(authorization: str | None = Header(default=None)):
 
 @runner_app.get("/api/agents/{agent_id}/tools")
 def api_list_custom_tools(agent_id: int, authorization: str | None = Header(default=None)):
-    """List custom HTTP/webhook tools attached to an agent profile."""
-    _check_sessions_key(authorization)
+    """List custom HTTP/webhook tools attached to an owned agent profile."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
     from backend.services.custom_tools_service import list_custom_tools
 
-    return list_custom_tools(agent_id)
+    return list_custom_tools(agent_id, redact=True)
 
 
 @runner_app.post("/api/agents/{agent_id}/tools")
 def api_create_custom_tool(agent_id: int, body: _CustomToolCreateBody, authorization: str | None = Header(default=None)):
-    """Create a custom HTTP/webhook tool for an agent profile."""
-    _check_sessions_key(authorization)
+    """Create a custom HTTP/webhook tool for an owned agent profile."""
+    user = current_user(authorization)
+    _owned_agent_or_404(user, agent_id)
     from backend.services.custom_tools_service import create_custom_tool
 
     try:
@@ -858,6 +1486,7 @@ def api_create_custom_tool(agent_id: int, body: _CustomToolCreateBody, authoriza
             headers=body.headers,
             parameters=body.parameters,
             timeout_seconds=body.timeout_seconds,
+            risk_class=body.risk_class,
             enabled=body.enabled,
         )
     except LookupError as error:
@@ -868,8 +1497,9 @@ def api_create_custom_tool(agent_id: int, body: _CustomToolCreateBody, authoriza
 
 @runner_app.patch("/api/tools/{tool_id}")
 def api_update_custom_tool(tool_id: int, body: _CustomToolUpdateBody, authorization: str | None = Header(default=None)):
-    """Update or toggle a custom HTTP/webhook tool."""
-    _check_sessions_key(authorization)
+    """Update or toggle an owned custom HTTP/webhook tool."""
+    user = current_user(authorization)
+    _owned_tool_or_404(user, tool_id)
     from backend.services.custom_tools_service import update_custom_tool
 
     try:
@@ -882,6 +1512,7 @@ def api_update_custom_tool(tool_id: int, body: _CustomToolUpdateBody, authorizat
             headers=body.headers,
             parameters=body.parameters,
             timeout_seconds=body.timeout_seconds,
+            risk_class=body.risk_class,
             enabled=body.enabled,
         )
     except ValueError as error:
@@ -893,8 +1524,9 @@ def api_update_custom_tool(tool_id: int, body: _CustomToolUpdateBody, authorizat
 
 @runner_app.delete("/api/tools/{tool_id}")
 def api_delete_custom_tool(tool_id: int, authorization: str | None = Header(default=None)):
-    """Delete a custom HTTP/webhook tool."""
-    _check_sessions_key(authorization)
+    """Delete an owned custom HTTP/webhook tool."""
+    user = current_user(authorization)
+    _owned_tool_or_404(user, tool_id)
     from backend.services.custom_tools_service import delete_custom_tool
 
     if not delete_custom_tool(tool_id):
@@ -904,13 +1536,11 @@ def api_delete_custom_tool(tool_id: int, authorization: str | None = Header(defa
 
 @runner_app.post("/api/tools/{tool_id}/test")
 async def api_test_custom_tool(tool_id: int, body: _CustomToolTestBody, authorization: str | None = Header(default=None)):
-    """Execute a custom HTTP/webhook tool immediately with sample arguments."""
-    _check_sessions_key(authorization)
-    from backend.services.custom_tools_service import execute_custom_tool, get_custom_tool
+    """Execute an owned custom HTTP/webhook tool immediately with sample arguments."""
+    user = current_user(authorization)
+    spec = _owned_tool_or_404(user, tool_id)
+    from backend.services.custom_tools_service import execute_custom_tool
 
-    spec = get_custom_tool(tool_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail="Custom tool not found")
     return await execute_custom_tool(spec, body.arguments)
 
 
@@ -937,10 +1567,10 @@ class _SlotsBody(_BaseModel):
 
 @runner_app.get("/api/dashboard/overview")
 def api_dashboard_overview(authorization: str | None = Header(default=None)):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import get_overview
 
-    return get_overview()
+    return get_overview(owner_id=user["id"])
 
 
 @runner_app.get("/api/bookings")
@@ -953,13 +1583,13 @@ def api_list_bookings(
     paginated: bool = False,
     authorization: str | None = Header(default=None),
 ):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import count_bookings, list_bookings
 
     safe_limit = max(1, min(limit, 200))
     safe_offset = max(0, offset)
-    items = list_bookings(status=status, doctor_id=doctor_id, limit=safe_limit, offset=safe_offset)
-    total = count_bookings(status=status, doctor_id=doctor_id)
+    items = list_bookings(status=status, doctor_id=doctor_id, limit=safe_limit, offset=safe_offset, owner_id=user["id"])
+    total = count_bookings(status=status, doctor_id=doctor_id, owner_id=user["id"])
     response.headers["X-Total-Count"] = str(total)
     if paginated:
         return {
@@ -974,10 +1604,10 @@ def api_list_bookings(
 
 @runner_app.patch("/api/bookings/{booking_id}/cancel")
 def api_cancel_booking(booking_id: int, authorization: str | None = Header(default=None)):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import cancel_booking
 
-    result = cancel_booking(booking_id)
+    result = cancel_booking(booking_id, owner_id=user["id"])
     if result is None:
         raise HTTPException(status_code=404, detail="Booking not found")
     return result
@@ -989,11 +1619,11 @@ def api_update_callback(
     body: _CallbackStatusBody,
     authorization: str | None = Header(default=None),
 ):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import update_callback_status
 
     try:
-        result = update_callback_status(callback_id, body.status)
+        result = update_callback_status(callback_id, body.status, owner_id=user["id"])
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     if result is None:
@@ -1003,30 +1633,30 @@ def api_update_callback(
 
 @runner_app.get("/api/doctors")
 def api_list_doctors(authorization: str | None = Header(default=None)):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import list_departments_and_doctors
 
-    return list_departments_and_doctors()
+    return list_departments_and_doctors(owner_id=user["id"])
 
 
 @runner_app.post("/api/departments")
 def api_create_department(body: _DepartmentBody, authorization: str | None = Header(default=None)):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import create_department
 
     try:
-        return create_department(body.name)
+        return create_department(body.name, owner_id=user["id"])
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
 
 
 @runner_app.post("/api/doctors")
 def api_create_doctor(body: _DoctorBody, authorization: str | None = Header(default=None)):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import create_doctor
 
     try:
-        return create_doctor(body.name, body.department_id)
+        return create_doctor(body.name, body.department_id, owner_id=user["id"])
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
@@ -1046,12 +1676,12 @@ class _DoctorLeaveBody(_BaseModel):
 
 @runner_app.patch("/api/doctors/{doctor_id}")
 def api_update_doctor(doctor_id: int, body: _DoctorUpdateBody, authorization: str | None = Header(default=None)):
-    """Update a doctor's name or department."""
-    _check_sessions_key(authorization)
+    """Update an owned doctor's name or department."""
+    user = current_user(authorization)
     from backend.services.dashboard_service import update_doctor
 
     try:
-        updated = update_doctor(doctor_id, name=body.name, department_id=body.department_id)
+        updated = update_doctor(doctor_id, name=body.name, department_id=body.department_id, owner_id=user["id"])
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:
@@ -1063,12 +1693,12 @@ def api_update_doctor(doctor_id: int, body: _DoctorUpdateBody, authorization: st
 
 @runner_app.delete("/api/doctors/{doctor_id}")
 def api_delete_doctor(doctor_id: int, authorization: str | None = Header(default=None)):
-    """Delete a doctor (blocked if they have active scheduled appointments)."""
-    _check_sessions_key(authorization)
+    """Delete an owned doctor (blocked if they have active scheduled appointments)."""
+    user = current_user(authorization)
     from backend.services.dashboard_service import delete_doctor
 
     try:
-        ok = delete_doctor(doctor_id)
+        ok = delete_doctor(doctor_id, owner_id=user["id"])
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
     if not ok:
@@ -1078,8 +1708,8 @@ def api_delete_doctor(doctor_id: int, authorization: str | None = Header(default
 
 @runner_app.post("/api/doctors/{doctor_id}/leaves")
 def api_add_doctor_leave(doctor_id: int, body: _DoctorLeaveBody, authorization: str | None = Header(default=None)):
-    """Mark a doctor as on leave for a date range."""
-    _check_sessions_key(authorization)
+    """Mark an owned doctor as on leave for a date range."""
+    user = current_user(authorization)
     from backend.services.dashboard_service import add_doctor_leave
 
     try:
@@ -1088,6 +1718,7 @@ def api_add_doctor_leave(doctor_id: int, body: _DoctorLeaveBody, authorization: 
             start_date=body.start_date,
             end_date=body.end_date,
             reason=body.reason,
+            owner_id=user["id"],
         )
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
@@ -1097,11 +1728,11 @@ def api_add_doctor_leave(doctor_id: int, body: _DoctorLeaveBody, authorization: 
 
 @runner_app.delete("/api/leaves/{leave_id}")
 def api_delete_doctor_leave(leave_id: int, authorization: str | None = Header(default=None)):
-    """Remove a doctor leave entry."""
-    _check_sessions_key(authorization)
+    """Remove an owned doctor leave entry."""
+    user = current_user(authorization)
     from backend.services.dashboard_service import delete_doctor_leave
 
-    if not delete_doctor_leave(leave_id):
+    if not delete_doctor_leave(leave_id, owner_id=user["id"]):
         raise HTTPException(status_code=404, detail="Leave entry not found")
     return {"ok": True}
 
@@ -1112,7 +1743,7 @@ def api_generate_slots(
     body: _SlotsBody,
     authorization: str | None = Header(default=None),
 ):
-    _check_sessions_key(authorization)
+    user = current_user(authorization)
     from backend.services.dashboard_service import generate_slots_for_date
 
     try:
@@ -1122,6 +1753,7 @@ def api_generate_slots(
             start_time=body.start_time,
             end_time=body.end_time,
             slot_minutes=body.slot_minutes,
+            owner_id=user["id"],
         )
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
@@ -1210,9 +1842,31 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
                 format="codemix",
             ),
         )
-    from backend.services.knowledge_service import get_active_agent
+    from backend.services.tenant_context import (
+        context_from_agent,
+        current_call_context,
+        resolve_agent_by_number,
+        resolve_agent_for_web,
+    )
 
-    active_agent = get_active_agent()
+    body = getattr(runner_args, "body", None) or {}
+    dialed_number = str(body.get("dialed_number") or body.get("to_number") or "").strip() if isinstance(body, dict) else ""
+    req_agent_id = body.get("agent_id") if isinstance(body, dict) else None
+    req_agent_token = str(body.get("agent_token") or "").strip() if isinstance(body, dict) else ""
+    channel = "sip" if dialed_number else "web"
+
+    if dialed_number:
+        active_agent = resolve_agent_by_number("sip", dialed_number) or resolve_agent_by_number("phone", dialed_number)
+        if active_agent is None:
+            logger.warning("Unmapped inbound number received — refusing to route to another tenant's agent.")
+    else:
+        active_agent = resolve_agent_for_web(
+            agent_id=int(req_agent_id) if req_agent_id not in (None, "") else None,
+            agent_token=req_agent_token,
+        )
+
+    call_ctx = context_from_agent(active_agent, channel=channel)
+    current_call_context.set(call_ctx)
     call_greeting = (active_agent or {}).get("greeting_text") or GREETING_TEXT
     call_voice = (active_agent or {}).get("voice") or VOICE
 
@@ -1364,7 +2018,7 @@ async def run_bot(transport: BaseTransport, runner_args: RunnerArguments):
         # previous call's LangGraph thread_id (name, phone number, conversation history).
         raw_id = getattr(client, "id", None) or getattr(client, "participant_id", None) or "web-client"
         caller["id"] = f"{raw_id}-{uuid.uuid4().hex[:10]}"
-        await session.start(caller["id"])  # the session starts when Start is clicked
+        await session.start(caller["id"], owner_id=call_ctx.owner_id, agent_id=call_ctx.agent_id)
         graph_processor.set_participant_id(caller["id"])
 
         # Verified LiveKit SIP Caller ID: pre-load returning patient so Mia skips asking for phone.

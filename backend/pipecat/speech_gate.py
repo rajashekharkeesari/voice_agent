@@ -181,7 +181,58 @@ class GatedGnaniSTTService(GnaniSTTService):
             )
 
 
-def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "multi", endpointing_ms: int = 250):
+def build_agent_keyterms(
+    owner_id: int | None = None,
+    business_name: str = "",
+    business_type: str = "hospital",
+) -> list[str]:
+    """Build tenant-scoped Deepgram nova-3 keyterm hints from this agent's own data."""
+    terms: list[str] = []
+    if business_name:
+        terms.append(business_name.strip())
+    btype = (business_type or "hospital").strip().lower()
+    if btype in ("", "hospital", "clinic"):
+        from backend.agents.directory import doctor_names
+
+        hospital = business_name or os.getenv("HOSPITAL_NAME", "").strip()
+        if hospital and hospital not in terms:
+            terms.append(hospital)
+        terms.extend(["Cardiology", "Dermatology", "ENT", "General Medicine", "Orthopedics", "Pediatrics", "appointment"])
+        for name in doctor_names(owner_id=owner_id)[:20]:
+            clean = name.replace("Dr. ", "").replace("Dr.", "").strip()
+            if clean:
+                terms.append(clean)
+        return terms
+
+    try:
+        from backend.db.connection import get_session
+        from backend.models.business import Category, Resource
+        from backend.services.template_service import get_template
+
+        tpl = get_template(btype)
+        terms.extend(tpl.get("starter_categories") or [])
+        if owner_id is not None:
+            with get_session() as db:
+                cats = db.query(Category).filter(Category.owner_id == owner_id).limit(10).all()
+                res = db.query(Resource).filter(Resource.owner_id == owner_id).limit(20).all()
+                terms.extend(c.name for c in cats if c.name)
+                terms.extend(r.name for r in res if r.name)
+    except Exception:  # noqa: BLE001
+        pass
+    seen: set[str] = set()
+    return [t for t in terms if t and not (t.lower() in seen or seen.add(t.lower()))][:30]
+
+
+def build_deepgram_stt(
+    api_key: str,
+    model: str = "nova-3",
+    language: str = "multi",
+    endpointing_ms: int = 250,
+    *,
+    owner_id: int | None = None,
+    business_name: str = "",
+    business_type: str = "hospital",
+):
     """Deepgram streaming STT with the same latency/usage attributes as GatedGnaniSTTService."""
     from pipecat.services.deepgram.stt import DeepgramSTTService
 
@@ -234,21 +285,9 @@ def build_deepgram_stt(api_key: str, model: str = "nova-3", language: str = "mul
                 self.seconds_sent += audio_seconds(chunk)
                 await super().process_audio_frame(chunk, direction)
 
-    # Pass Deepgram nova-3 keyterm hints for hospital, doctor, and department accuracy when supported.
-    keyterms = []
+    # Pass tenant-scoped Deepgram nova-3 keyterm hints for names and categories when supported.
     try:
-        from backend.agents.directory import doctor_names
-
-        hospital = os.getenv("HOSPITAL_NAME", "").strip()
-        if hospital:
-            keyterms.append(hospital)
-        keyterms.extend(
-            ["Cardiology", "Dermatology", "ENT", "General Medicine", "Orthopedics", "Pediatrics", "appointment"]
-        )
-        for name in doctor_names()[:20]:
-            clean = name.replace("Dr. ", "").replace("Dr.", "").strip()
-            if clean:
-                keyterms.append(clean)
+        keyterms = build_agent_keyterms(owner_id=owner_id, business_name=business_name, business_type=business_type)
     except Exception:  # noqa: BLE001 - hints are best-effort
         keyterms = []
 

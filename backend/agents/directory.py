@@ -20,25 +20,43 @@ from backend.services.hospital_clock import hospital_today
 
 CACHE_SECONDS = 600  # read the directory again after 10 minutes
 MAX_CLOSURES = 3  # only the next few closure days
+MAX_CACHED_TENANTS = 128
 
 # The second model copied "Dr. Arjun Mehta (4)" into its spoken answers, so the header says not to.
 DIRECTORY_HEADER = "Departments and their doctors (the number in brackets is the doctor_id for tools; never say it aloud):"
 
-_cache = {"text": "", "loaded_at": 0.0}
-_doctor_names: dict[int, str] = {}  # doctor id -> "Dr. Priya Nair", filled with the directory
+# Tenant-scoped caches: owner_id -> {"text": str, "loaded_at": float} and owner_id -> {doctor_id: name}.
+_caches: dict[int | None, dict] = {}
+_doctor_names_by_owner: dict[int | None, dict[int, str]] = {}
 
 
-def doctor_names() -> list[str]:
-    """The names of all doctors ("Dr. Priya Nair"), once the directory has been read."""
-    return list(_doctor_names.values())
+def _current_owner_id(owner_id: int | None = None) -> int | None:
+    if owner_id is not None:
+        return owner_id
+    from backend.services.tenant_context import current_call_context
+
+    ctx = current_call_context.get()
+    return ctx.owner_id if ctx is not None else None
 
 
-def doctor_name(doctor_id) -> str:
+def doctor_names(owner_id: int | None = None) -> list[str]:
+    """The names of all doctors for this tenant ("Dr. Priya Nair"), once the directory has been read."""
+    oid = _current_owner_id(owner_id)
+    if oid in _doctor_names_by_owner:
+        return list(_doctor_names_by_owner[oid].values())
+    if oid is None and None in _doctor_names_by_owner:
+        return list(_doctor_names_by_owner[None].values())
+    return []
+
+
+def doctor_name(doctor_id, owner_id: int | None = None) -> str:
     """The doctor's name for a spoken line, or "" if unknown (or not read yet)."""
+    oid = _current_owner_id(owner_id)
     try:
-        return _doctor_names.get(int(doctor_id), "")
+        did = int(doctor_id)
     except (TypeError, ValueError):
         return ""
+    return _doctor_names_by_owner.get(oid, {}).get(did, "")
 
 
 def _hours_text(rows) -> str:
@@ -62,20 +80,23 @@ def _hours_text(rows) -> str:
     return ", ".join(groups)
 
 
-def _read_directory() -> str:
+def _read_directory(owner_id: int | None = None) -> str:
     with get_session() as db:
-        departments = db.query(Department).order_by(Department.name).all()
-        doctors = db.query(Doctor).order_by(Doctor.name).all()
-        hours = db.query(HospitalHours).filter(HospitalHours.hospital_id == 1).order_by(HospitalHours.id).all()
-        closures = (
-            db.query(HospitalClosures)
-            .filter(HospitalClosures.closure_day >= hospital_today())
-            .order_by(HospitalClosures.closure_day)
-            .limit(MAX_CLOSURES)
-            .all()
-        )
+        dept_q = db.query(Department)
+        doc_q = db.query(Doctor)
+        hours_q = db.query(HospitalHours).filter(HospitalHours.hospital_id == 1)
+        closures_q = db.query(HospitalClosures).filter(HospitalClosures.closure_day >= hospital_today())
+        if owner_id is not None:
+            dept_q = dept_q.filter(Department.owner_id == owner_id)
+            doc_q = doc_q.filter(Doctor.owner_id == owner_id)
+            hours_q = hours_q.filter(HospitalHours.owner_id == owner_id)
+            closures_q = closures_q.filter(HospitalClosures.owner_id == owner_id)
+        departments = dept_q.order_by(Department.name).all()
+        doctors = doc_q.order_by(Doctor.name).all()
+        hours = hours_q.order_by(HospitalHours.id).all()
+        closures = closures_q.order_by(HospitalClosures.closure_day).limit(MAX_CLOSURES).all()
 
-    _doctor_names.update({doctor.id: doctor.name for doctor in doctors})
+    _doctor_names_by_owner[owner_id] = {doctor.id: doctor.name for doctor in doctors}
     lines = [DIRECTORY_HEADER]
     for department in departments:
         names = [f"{d.name} ({d.id})" for d in doctors if d.department_id == department.id]
@@ -90,20 +111,30 @@ def _read_directory() -> str:
     return "\n".join(lines)
 
 
-def invalidate_directory_cache() -> None:
-    """Clear the cached directory so newly added departments/doctors appear on the very next turn."""
-    _cache["text"] = ""
-    _cache["loaded_at"] = 0.0
-    _doctor_names.clear()
+def invalidate_directory_cache(owner_id: int | None = None) -> None:
+    """Clear the cached directory for one tenant (or all tenants when owner_id is None)."""
+    if owner_id is None:
+        _caches.clear()
+        _doctor_names_by_owner.clear()
+        return
+    _caches.pop(owner_id, None)
+    _doctor_names_by_owner.pop(owner_id, None)
 
 
-def get_directory() -> str:
-    """The directory text (from the cache when it is fresh). "" if the database fails."""
-    if _cache["text"] and time.monotonic() - _cache["loaded_at"] < CACHE_SECONDS:
-        return _cache["text"]
+def get_directory(owner_id: int | None = None) -> str:
+    """The tenant-scoped directory text (from the cache when fresh). "" if the database fails."""
+    oid = _current_owner_id(owner_id)
+    entry = _caches.get(oid)
+    if entry and entry["text"] and time.monotonic() - entry["loaded_at"] < CACHE_SECONDS:
+        return entry["text"]
     try:
-        _cache["text"] = _read_directory()
-        _cache["loaded_at"] = time.monotonic()
+        text = _read_directory(oid)
+        if len(_caches) >= MAX_CACHED_TENANTS and oid not in _caches:
+            oldest = min(_caches, key=lambda k: _caches[k]["loaded_at"])
+            _caches.pop(oldest, None)
+            _doctor_names_by_owner.pop(oldest, None)
+        _caches[oid] = {"text": text, "loaded_at": time.monotonic()}
+        return text
     except Exception as error:  # noqa: BLE001 - the agent can still use its tools
         logger.warning("Could not read the hospital directory ({}).", error)
-    return _cache["text"]
+        return entry["text"] if entry else ""

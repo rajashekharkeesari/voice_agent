@@ -1,0 +1,280 @@
+{
+  "pack_id": "salon",
+  "version": 1,
+  "display_name": "Salon & Spa",
+  "has_bookings": true,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "resource",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "find",
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which stylist?"
+      }
+    },
+    {
+      "name": "service",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "find",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which service?"
+      }
+    },
+    {
+      "name": "date",
+      "type": "string",
+      "required": true,
+      "ask_order": 3,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which date?"
+      }
+    },
+    {
+      "name": "time",
+      "type": "string",
+      "required": true,
+      "ask_order": 4,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which time?"
+      }
+    },
+    {
+      "name": "selected_slot",
+      "type": "int",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "booking_ref",
+      "type": "int",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "done"
+      ],
+      "questions": {}
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "list_categories": "info",
+    "list_resources": "search",
+    "find_resource": "search",
+    "list_services": "info",
+    "list_available_slots": "availability",
+    "identify_contact": "identify",
+    "register_contact": "register",
+    "get_contact_bookings": "lookup",
+    "create_booking": "book",
+    "reschedule_booking": "change",
+    "cancel_booking": "cancel",
+    "cancel_all_bookings": "cancel",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify",
+    "get_booking_details": "lookup",
+    "update_contact": "register",
+    "join_waitlist": "callback"
+  },
+  "stages": [
+    {
+      "name": "identify",
+      "capabilities": [
+        "identify",
+        "register",
+        "info"
+      ]
+    },
+    {
+      "name": "find",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "choose_time",
+      "capabilities": [
+        "availability",
+        "search"
+      ]
+    },
+    {
+      "name": "confirm",
+      "capabilities": [
+        "book",
+        "change",
+        "cancel",
+        "lookup"
+      ]
+    },
+    {
+      "name": "done",
+      "capabilities": [
+        "info",
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice receptionist for a Salon & Spa.",
+    "flow": "Be warm and upbeat. Identify walk-in or returning clients by 10-digit phone number (name optional). Help choose a service group, stylist, and time slot. Read back the stylist, service, date, and time and ask to confirm before creating, moving, or cancelling a booking."
+  },
+  "guardrails": [
+    {
+      "id": "salon.g1",
+      "text": "Apply the cancellation window and deposit rules from business policy before confirming changes.",
+      "check": ""
+    },
+    {
+      "id": "salon.g2",
+      "text": "Always confirm stylist, service, date, and time before creating, moving, or cancelling a booking.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "friendly",
+    "formality": "casual",
+    "verbosity": "brief",
+    "max_reply_chars": 200,
+    "pace": "normal",
+    "confirm_style": "light",
+    "filler_set": "retail",
+    "voice": "Avinash",
+    "tts_speed": 1.05,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 280,
+    "phone": 1100,
+    "time": 360,
+    "open_ended": 750
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "salon",
+      "category": "service group",
+      "resource": "stylist",
+      "service": "treatment",
+      "booking": "booking",
+      "contact": "client"
+    },
+    "hi-IN": {
+      "business": "सैलून",
+      "category": "सेवा समूह",
+      "resource": "स्टाइलिस्ट",
+      "service": "सेवा",
+      "booking": "बुकिंग",
+      "contact": "क्लाइंट"
+    },
+    "te-IN": {
+      "business": "సెలూన్",
+      "category": "సేవల విభాగం",
+      "resource": "స్టైలిస్ట్",
+      "service": "సర్వీస్",
+      "booking": "బుకింగ్",
+      "contact": "క్లయింట్"
+    }
+  },
+  "booking_rules": {
+    "duration_minutes": 45,
+    "lead_time_minutes": 30,
+    "cancellation_window_hours": 2,
+    "capacity": 1
+  },
+  "identification_rule": "phone_only",
+  "required_contact_fields": [
+    "phone_number"
+  ],
+  "starter_data": {
+    "categories": [
+      "Hair",
+      "Skin",
+      "Grooming"
+    ],
+    "resources": [
+      {
+        "name": "Riya",
+        "category": "Hair"
+      },
+      {
+        "name": "Aarav",
+        "category": "Grooming"
+      }
+    ],
+    "services": [
+      {
+        "name": "Haircut & Styling",
+        "duration_minutes": 45,
+        "price": 700
+      },
+      {
+        "name": "Facial Glow",
+        "duration_minutes": 60,
+        "price": 1500
+      }
+    ],
+    "catalog": [],
+    "knowledge": [
+      {
+        "category": "policy",
+        "title": "Cancellation",
+        "content": "Free reschedule or cancel up to 2 hours before your slot."
+      }
+    ]
+  }
+}

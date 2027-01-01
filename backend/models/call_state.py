@@ -46,4 +46,7 @@ class CallState(Base):
     # Flow bookkeeping
     stage = Column(String, default="greeting")
     confirmed = Column(String, default="")  # "yes" | "no" | ""
+    # Multi-tenant neutral slot layer (additive safe columns; legacy columns remain untouched).
+    owner_id = Column(Integer, nullable=True, index=True)
+    slots_json = Column(Text, default="{}")
     last_updated = Column(String, default="")

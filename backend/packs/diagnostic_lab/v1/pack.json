@@ -1,0 +1,284 @@
+{
+  "pack_id": "diagnostic_lab",
+  "version": 1,
+  "display_name": "Diagnostic Lab",
+  "has_bookings": true,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "resource",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "find",
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which test center?"
+      }
+    },
+    {
+      "name": "service",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "find",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which lab test?"
+      }
+    },
+    {
+      "name": "date",
+      "type": "string",
+      "required": true,
+      "ask_order": 3,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which date?"
+      }
+    },
+    {
+      "name": "time",
+      "type": "string",
+      "required": true,
+      "ask_order": 4,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which time?"
+      }
+    },
+    {
+      "name": "selected_slot",
+      "type": "int",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "booking_ref",
+      "type": "int",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "done"
+      ],
+      "questions": {}
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "search_catalog",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "list_categories": "info",
+    "list_resources": "search",
+    "find_resource": "search",
+    "list_services": "info",
+    "list_available_slots": "availability",
+    "identify_contact": "identify",
+    "register_contact": "register",
+    "get_contact_bookings": "lookup",
+    "create_booking": "book",
+    "reschedule_booking": "change",
+    "cancel_booking": "cancel",
+    "cancel_all_bookings": "cancel",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "search_catalog": "search",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify",
+    "get_booking_details": "lookup",
+    "update_contact": "register",
+    "join_waitlist": "callback"
+  },
+  "stages": [
+    {
+      "name": "identify",
+      "capabilities": [
+        "identify",
+        "register",
+        "info"
+      ]
+    },
+    {
+      "name": "find",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "choose_time",
+      "capabilities": [
+        "availability",
+        "search"
+      ]
+    },
+    {
+      "name": "confirm",
+      "capabilities": [
+        "book",
+        "change",
+        "cancel",
+        "lookup"
+      ]
+    },
+    {
+      "name": "done",
+      "capabilities": [
+        "info",
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice receptionist for a Diagnostic Lab.",
+    "flow": "Help callers find tests, fasting prep, home sample collection, and book collection slots. Confirm phone number, test name, date, and time before confirming, moving, or cancelling any test booking."
+  },
+  "guardrails": [
+    {
+      "id": "diagnostic_lab.g1",
+      "text": "Do not interpret lab report values or provide medical diagnoses.",
+      "check": ""
+    },
+    {
+      "id": "diagnostic_lab.g2",
+      "text": "Share fasting/prep instructions only from approved knowledge entries.",
+      "check": ""
+    },
+    {
+      "id": "diagnostic_lab.g3",
+      "text": "Always confirm before booking, moving, or cancelling a test slot.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "professional",
+    "formality": "formal",
+    "verbosity": "brief",
+    "max_reply_chars": 220,
+    "pace": "normal",
+    "confirm_style": "explicit",
+    "filler_set": "clinical",
+    "voice": "Avinash",
+    "tts_speed": 1.0,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 300,
+    "phone": 1200,
+    "name": 850,
+    "open_ended": 850
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "diagnostic lab",
+      "category": "test group",
+      "resource": "collection slot",
+      "service": "test",
+      "booking": "test booking",
+      "contact": "customer"
+    },
+    "hi-IN": {
+      "business": "डायग्नोस्टिक लैब",
+      "category": "टेस्ट ग्रुप",
+      "resource": "सैंपल स्लॉट",
+      "service": "टेस्ट",
+      "booking": "टेस्ट बुकिंग",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "డయాగ్నోస్టిక్ ల్యాబ్",
+      "category": "పరీక్షల విభాగం",
+      "resource": "సాంపిల్ స్లాట్",
+      "service": "టెస్ట్",
+      "booking": "టెస్ట్ బుకింగ్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "booking_rules": {
+    "duration_minutes": 15,
+    "lead_time_minutes": 60,
+    "cancellation_window_hours": 2,
+    "capacity": 5
+  },
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number"
+  ],
+  "starter_data": {
+    "categories": [
+      "Blood Tests",
+      "Imaging",
+      "Health Packages"
+    ],
+    "resources": [
+      {
+        "name": "Morning Collection Bay",
+        "category": "Blood Tests"
+      }
+    ],
+    "services": [
+      {
+        "name": "Complete Blood Count",
+        "duration_minutes": 15,
+        "price": 450
+      },
+      {
+        "name": "Lipid Profile",
+        "duration_minutes": 15,
+        "price": 750
+      }
+    ],
+    "catalog": [],
+    "knowledge": [
+      {
+        "category": "prep",
+        "title": "Fasting Prep",
+        "content": "Fast 10-12 hours overnight for fasting blood sugar and lipid profile; plain water is allowed."
+      }
+    ]
+  }
+}

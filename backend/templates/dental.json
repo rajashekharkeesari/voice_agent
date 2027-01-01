@@ -1,0 +1,114 @@
+{
+  "business_type": "dental",
+  "version": 1,
+  "display_name": "Dental Clinic",
+  "has_bookings": true,
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number"
+  ],
+  "booking_rules": {
+    "duration_minutes": 30,
+    "lead_time_minutes": 60,
+    "cancellation_window_hours": 4,
+    "capacity": 1
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "dental clinic",
+      "category": "treatment",
+      "resource": "dentist",
+      "service": "procedure",
+      "booking": "appointment",
+      "contact": "patient"
+    },
+    "hi-IN": {
+      "business": "डेंटल क्लिनिक",
+      "category": "उपचार",
+      "resource": "डेंटिस्ट",
+      "service": "ट्रीटमेंट",
+      "booking": "अपॉइंटमेंट",
+      "contact": "मरीज़"
+    },
+    "te-IN": {
+      "business": "డెంటల్ క్లినిక్",
+      "category": "చికిత్స",
+      "resource": "డెంటిస్ట్",
+      "service": "ట్రీట్‌మెంట్",
+      "booking": "అపాయింట్‌మెంట్",
+      "contact": "పేషెంట్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your profile.",
+      "availability": "Checking dentist availability.",
+      "book": "Reserving your chair time.",
+      "reschedule": "Moving your visit.",
+      "cancel": "Cancelling your visit."
+    },
+    "hi-IN": {
+      "lookup": "आपका रिकॉर्ड देख रही हूँ।",
+      "availability": "खाली समय देख रही हूँ।",
+      "book": "अपॉइंटमेंट बुक कर रही हूँ।",
+      "reschedule": "समय बदल रही हूँ।",
+      "cancel": "रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ వివరాలు చూస్తున్నాను.",
+      "availability": "ఖాళీ సమయాలు చూస్తున్నాను.",
+      "book": "బుక్ చేస్తున్నాను.",
+      "reschedule": "మారుస్తున్నాను.",
+      "cancel": "రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Help callers schedule dental checkups, cleaning, or consultations. Identify by full name and 10-digit phone number. Read back phone digits and confirm details before booking, moving, or cancelling.",
+  "starter_categories": [
+    "Cleaning & Checkup",
+    "Orthodontics",
+    "Root Canal"
+  ],
+  "starter_resources": [
+    {
+      "name": "Dr. Neha Kapoor",
+      "category": "Cleaning & Checkup"
+    }
+  ],
+  "starter_services": [
+    {
+      "name": "Scaling & Cleaning",
+      "duration_minutes": 30,
+      "price": 1200
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "pricing",
+      "title": "Initial Checkup",
+      "content": "Dental consultation and exam is ₹500."
+    }
+  ]
+}

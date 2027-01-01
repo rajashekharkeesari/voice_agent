@@ -28,7 +28,11 @@ from backend.agents.prompts import (
 from backend.LLM.llm import get_agent_model, get_prompt_cache
 from backend.mcp_client.client import get_mcp_tools
 from backend.nodes.auto_save import as_dict, save_tool_result
-from backend.nodes.lookup_reply import LOOKUP_REPLY_TOOLS, render_lookup_reply
+from backend.nodes.lookup_reply import (
+    LOOKUP_REPLY_TOOLS,
+    render_generic_lookup_reply,
+    render_lookup_reply,
+)
 from backend.nodes.confirmation import (
     ACTION_TOOLS,
     CONFIRMED_NOTE,
@@ -232,8 +236,7 @@ def add_turn(state, user_text: str, reply: str) -> list:
 # Built-in escalate_to_human is always included for autonomous human handoff.
 # Custom HTTP/webhook tools are reloaded automatically when edited in the UI.
 _tools_cache: list = []
-_custom_tools_cache_key: tuple[int | None, int] | None = None
-_custom_tools_cache: list = []
+_custom_tools_cache_by_agent: dict[int | None, tuple[int, list]] = {}
 _builtin_handoff_tool = None
 
 
@@ -255,8 +258,13 @@ def _get_handoff_tool():
         from backend.models.callback_request import CallbackRequest
 
         try:
+            from backend.services.tenant_context import current_call_context
+
+            ctx = current_call_context.get()
             with get_session() as db:
                 cb = CallbackRequest(
+                    owner_id=ctx.owner_id if ctx else None,
+                    agent_id=ctx.agent_id if ctx else None,
                     name=(caller_name or "Caller").strip() or "Caller",
                     phone_number=(phone_number or "Active Call").strip() or "Active Call",
                     reason=f"[Human handoff] {(reason or 'Requested staff assistance').strip()}",
@@ -296,9 +304,28 @@ def _is_hospital_agent(active: dict | None) -> bool:
     return str(active.get("business_type") or "hospital").strip().lower() in _HOSPITAL_BUSINESS_TYPES
 
 
+_TEMPLATE_TOOL_ALIASES = {"list_available_slots": "list_generic_slots"}
+
+
+def _uses_builtin_db(active: dict | None) -> bool:
+    """True unless the owner turned off built-in DB tools (to use only their own CRM/custom tools)."""
+    if not active:
+        return True
+    val = active.get("use_builtin_db")
+    return True if val is None else bool(val)
+
+
+def _template_enabled_tool_names(business_type: str) -> set[str]:
+    from backend.services.template_service import get_template
+
+    tpl = get_template(business_type)
+    raw = tpl.get("enabled_tools") or []
+    return {_TEMPLATE_TOOL_ALIASES.get(name, name) for name in raw}
+
+
 async def _load_tools() -> list:
-    """Built-in MCP tools (hospital/clinic only) + escalate_to_human + active agent's custom HTTP tools."""
-    global _tools_cache, _custom_tools_cache_key, _custom_tools_cache
+    """Built-in MCP tools (when use_builtin_db is True) + escalate_to_human + custom HTTP/CRM tools."""
+    global _tools_cache
     active = None
     try:
         from backend.services.knowledge_service import get_active_agent
@@ -307,20 +334,31 @@ async def _load_tools() -> list:
     except Exception as error:  # noqa: BLE001
         logger.debug("Could not read active agent profile ({}); defaulting to hospital mode.", error)
 
+    use_builtin_db = _uses_builtin_db(active)
     is_hospital = _is_hospital_agent(active)
-    if is_hospital and not _tools_cache:
-        try:
-            _tools_cache = await get_mcp_tools()
-        except Exception as error:  # noqa: BLE001
-            logger.warning("Could not load MCP tools ({}); continuing without them.", error)
 
-    base_tools = list(_tools_cache) if is_hospital else []
-    if (is_hospital and base_tools and all(hasattr(t, "name") for t in base_tools)) or not is_hospital:
+    base_tools: list = []
+    if use_builtin_db:
+        if not _tools_cache:
+            try:
+                _tools_cache = await get_mcp_tools()
+            except Exception as error:  # noqa: BLE001
+                logger.warning("Could not load MCP tools ({}); continuing without them.", error)
+
+        if is_hospital:
+            base_tools = list(_tools_cache)
+        else:
+            btype = str((active or {}).get("business_type") or "service_desk").strip().lower()
+            enabled = _template_enabled_tool_names(btype)
+            base_tools = [t for t in _tools_cache if getattr(t, "name", None) in enabled]
+
+    if not use_builtin_db or (is_hospital and base_tools and all(hasattr(t, "name") for t in base_tools)) or not is_hospital:
         handoff = _get_handoff_tool()
         if handoff.name not in {t.name for t in base_tools}:
             base_tools.append(handoff)
 
-    # Merge user-defined custom HTTP tools for the active agent (skip name collisions).
+    # Merge user-defined custom HTTP tools for the active agent (cached per agent_id).
+    custom_tools: list = []
     try:
         from backend.services.custom_tools_service import (
             build_langchain_custom_tools,
@@ -328,18 +366,21 @@ async def _load_tools() -> list:
         )
 
         agent_id = active["id"] if active else None
-        cache_key = (agent_id, get_custom_tools_version())
-        if _custom_tools_cache_key != cache_key:
-            _custom_tools_cache = build_langchain_custom_tools(agent_id)
-            _custom_tools_cache_key = cache_key
+        version = get_custom_tools_version(agent_id)
+        cached = _custom_tools_cache_by_agent.get(agent_id)
+        if cached is None or cached[0] != version:
+            custom_tools = build_langchain_custom_tools(agent_id)
+            _custom_tools_cache_by_agent[agent_id] = (version, custom_tools)
+        else:
+            custom_tools = cached[1]
     except Exception as error:  # noqa: BLE001
         logger.warning("Could not load custom tools ({}); continuing with built-in tools.", error)
         return base_tools
 
-    if not _custom_tools_cache:
+    if not custom_tools:
         return base_tools
     builtin_names = {getattr(t, "name", None) for t in base_tools}
-    merged = base_tools + [t for t in _custom_tools_cache if t.name not in builtin_names]
+    merged = base_tools + [t for t in custom_tools if t.name not in builtin_names]
     return merged
 
 
@@ -418,11 +459,23 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
     - saves its result into the call state, so the model doesn't need an extra
       update_call_state request for it.
     """
+    from backend.services.tool_registry import is_mutating_tool, strip_tenant_args_schema
+
+    raw_fields = getattr(getattr(tool, "args_schema", None), "model_fields", {}) or {}
+    public_schema = strip_tenant_args_schema(tool)
     rejected_calls: set[str] = set()
 
     async def run(**arguments):
-        if "thread_id" in arguments:
+        if "thread_id" in arguments or "thread_id" in raw_fields:
             arguments["thread_id"] = thread_id  # always this call's state, whatever the model wrote
+        # Enforce server-side tenant scope: the model can never choose or spoof owner_id/agent_id.
+        from backend.services.tenant_context import current_call_context
+
+        ctx = current_call_context.get()
+        if "owner_id" in arguments or "owner_id" in raw_fields:
+            arguments["owner_id"] = ctx.owner_id if ctx else None
+        if "agent_id" in arguments or "agent_id" in raw_fields:
+            arguments["agent_id"] = ctx.agent_id if ctx else None
         if question_watch is not None and question_watch.asked:
             # The model asked the caller something in this turn: their answer comes first.
             record_tool(tool.name, 0, ok=False, arguments=arguments)
@@ -450,7 +503,7 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
             return repeated
         say_for_tool(tool.name, language, arguments)
         started = time.perf_counter()
-        is_mutating = tool.name in ACTION_TOOLS
+        is_mutating = is_mutating_tool(tool.name)
         if is_mutating:
             _mutating_threads.add(thread_id)
         try:
@@ -473,11 +526,18 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
         enriched = _with_record_facts(result, saved)
         if (
             confirmations is not None
-            and tool.name in LOOKUP_REPLY_TOOLS
             and os.getenv("DETERMINISTIC_LOOKUP_REPLIES", "on").strip().lower() not in ("off", "0", "false", "no")
             and getattr(confirmations, "lookup_reply", None) is None
         ):
-            text = render_lookup_reply(tool.name, as_dict(enriched), language, arguments)
+            text = None
+            if tool.name in LOOKUP_REPLY_TOOLS:
+                text = render_lookup_reply(tool.name, as_dict(enriched), language, arguments)
+            elif tool.name in ("list_resources", "search_catalog", "identify_contact"):
+                from backend.services.tenant_context import current_call_context
+
+                ctx = current_call_context.get()
+                btype = ctx.business_type if ctx else "service_desk"
+                text = render_generic_lookup_reply(tool.name, as_dict(enriched), btype, language)
             if text:
                 confirmations.lookup_reply = text
         return enriched
@@ -486,7 +546,7 @@ def _with_auto_save(tool, thread_id: str, language: str, confirmations=None, que
         coroutine=run,
         name=tool.name,
         description=tool.description,
-        args_schema=tool.args_schema,
+        args_schema=public_schema,
     )
 
 
@@ -534,8 +594,17 @@ async def run_turn(prompt: str, state, thread_id: str = "default", tool_names=No
     tools = await _load_tools()
     decision = current_decision.get()
     if tool_names is not None:
-        # Only the tools this node needs, while always keeping custom HTTP tools and handoff.
-        always_keep = {getattr(t, "name", None) for t in _custom_tools_cache} | {"escalate_to_human"}
+        # Only the tools this node needs; for non-hospital agents keep their template DB tools,
+        # custom HTTP tools, and handoff so hospital stage names never strip them.
+        from backend.services.knowledge_service import get_active_agent
+
+        active = get_active_agent()
+        agent_id = active["id"] if active else None
+        agent_custom = _custom_tools_cache_by_agent.get(agent_id, (0, []))[1]
+        always_keep = {getattr(t, "name", None) for t in agent_custom} | {"escalate_to_human"}
+        if _uses_builtin_db(active) and not _is_hospital_agent(active):
+            btype = str((active or {}).get("business_type") or "service_desk").strip().lower()
+            always_keep |= _template_enabled_tool_names(btype)
         tools = [tool for tool in tools if tool.name in tool_names or tool.name in always_keep]
     if decision is not None and not get_prompt_cache():
         from backend.nodes.decision import tools_for_route

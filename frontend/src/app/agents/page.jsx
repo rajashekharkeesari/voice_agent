@@ -13,8 +13,35 @@ const CustomToolsPanel = dynamic(() => import("@/components/CustomToolsPanel"), 
     <p className="py-8 text-center text-xs text-[#566573]">Loading tools…</p>
   ),
 });
+const PersonaPanel = dynamic(() => import("@/components/PersonaPanel"), {
+  ssr: false,
+  loading: () => (
+    <p className="py-8 text-center text-xs text-[#566573]">Loading persona…</p>
+  ),
+});
+const BusinessDataPanel = dynamic(() => import("@/components/BusinessDataPanel"), {
+  ssr: false,
+  loading: () => (
+    <p className="py-8 text-center text-xs text-[#566573]">Loading business data…</p>
+  ),
+});
+const ChannelNumbersPanel = dynamic(() => import("@/components/ChannelNumbersPanel"), {
+  ssr: false,
+  loading: () => (
+    <p className="py-8 text-center text-xs text-[#566573]">Loading channels…</p>
+  ),
+});
 
-const BUSINESS_TYPES = ["hospital", "clinic", "dental", "salon", "service"];
+const BUSINESS_TYPES = [
+  "hospital",
+  "clinic",
+  "dental",
+  "diagnostic_lab",
+  "salon",
+  "real_estate",
+  "customer_support",
+  "service_desk",
+];
 const KB_CATEGORIES = ["faq", "pricing", "insurance", "directions", "prep", "policy"];
 
 export default function AgentsPage() {
@@ -33,6 +60,7 @@ export default function AgentsPage() {
   const [greetingText, setGreetingText] = useState("");
   const [instructions, setInstructions] = useState("");
   const [voice, setVoice] = useState("Avinash");
+  const [useBuiltinDb, setUseBuiltinDb] = useState(true);
   const [voices, setVoices] = useState(["Avinash"]);
   const [previewing, setPreviewing] = useState(false);
   const [savingAgent, setSavingAgent] = useState(false);
@@ -100,6 +128,7 @@ export default function AgentsPage() {
     setGreetingText("");
     setInstructions("");
     setVoice("Avinash");
+    setUseBuiltinDb(true);
   };
 
   const startEditAgent = (agent) => {
@@ -110,6 +139,7 @@ export default function AgentsPage() {
     setGreetingText(agent.greeting_text || "");
     setInstructions(agent.custom_instructions || "");
     setVoice(agent.voice || "Avinash");
+    setUseBuiltinDb(agent.use_builtin_db !== false);
   };
 
   const handlePreviewVoice = async () => {
@@ -165,6 +195,7 @@ export default function AgentsPage() {
             greeting_text: nextGreeting,
             custom_instructions: nextInstructions,
             voice,
+            use_builtin_db: useBuiltinDb,
           }),
         });
         toast(`Saved changes to ${updated.agent_name}.`, "success");
@@ -180,6 +211,7 @@ export default function AgentsPage() {
             greeting_text: greetingText,
             custom_instructions: instructions,
             voice,
+            use_builtin_db: useBuiltinDb,
             activate: true,
           }),
         });
@@ -498,6 +530,21 @@ export default function AgentsPage() {
               </p>
             </div>
 
+            <label className="flex items-start gap-2.5 rounded-lg border border-[#DCE3E8] bg-[#F7FAFA] p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[#0F6E6E]"
+                checked={useBuiltinDb}
+                onChange={(e) => setUseBuiltinDb(e.target.checked)}
+              />
+              <span className="text-xs leading-snug text-[#18222B]">
+                <span className="font-medium block">Use built-in database tools</span>
+                <span className="text-[#566573]">
+                  On (default): uses our built-in DB tools plus any custom CRM/API tools you add. Turn off to use only your own custom CRM/API tools.
+                </span>
+              </span>
+            </label>
+
             <button type="submit" disabled={savingAgent} className="btn-primary w-full">
               {savingAgent
                 ? "Saving…"
@@ -534,6 +581,39 @@ export default function AgentsPage() {
               >
                 Tools &amp; webhooks
               </button>
+              <button
+                type="button"
+                onClick={() => setRightTab("persona")}
+                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
+                  rightTab === "persona"
+                    ? "border-[#0F6E6E] text-[#0F6E6E]"
+                    : "border-transparent text-[#566573] hover:text-[#18222B]"
+                }`}
+              >
+                Persona
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab("data")}
+                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
+                  rightTab === "data"
+                    ? "border-[#0F6E6E] text-[#0F6E6E]"
+                    : "border-transparent text-[#566573] hover:text-[#18222B]"
+                }`}
+              >
+                Business data
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab("channels")}
+                className={`-mb-[13px] border-b-2 pb-3 text-sm font-medium transition-colors ${
+                  rightTab === "channels"
+                    ? "border-[#0F6E6E] text-[#0F6E6E]"
+                    : "border-transparent text-[#566573] hover:text-[#18222B]"
+                }`}
+              >
+                Channels
+              </button>
             </div>
             <span className="text-xs text-[#566573]">
               {selectedAgent
@@ -544,6 +624,12 @@ export default function AgentsPage() {
 
           {rightTab === "tools" ? (
             <CustomToolsPanel agent={selectedAgent} />
+          ) : rightTab === "persona" ? (
+            <PersonaPanel agent={selectedAgent} onSaved={loadAgents} />
+          ) : rightTab === "data" ? (
+            <BusinessDataPanel agent={selectedAgent} />
+          ) : rightTab === "channels" ? (
+            <ChannelNumbersPanel agent={selectedAgent} />
           ) : (
             <div className="space-y-4">
               {selectedAgent && (

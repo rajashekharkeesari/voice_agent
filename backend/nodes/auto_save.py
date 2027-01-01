@@ -118,6 +118,82 @@ def details_from_tool(tool_name: str, arguments: dict, result) -> dict:
             "stage": "done",
         }
 
+    # ---- Generic multi-tenant MCP tools (all non-hospital verticals) --------
+    if tool_name == "identify_contact" and data.get("found"):
+        return _patient_details(data["contact"], existing="yes")
+
+    if tool_name == "register_contact" and data.get("success"):
+        return _patient_details(data["contact"], existing="no")
+
+    if tool_name == "find_resource":
+        matches = data.get("resources") or data.get("matches") or []
+        if len(matches) == 1:
+            return {"doctor_id": matches[0]["id"], "doctor_name": matches[0]["name"]}
+
+    if tool_name == "list_generic_slots" and data.get("success"):
+        date = arguments.get("date")
+        slots = data.get("slots") or []
+        rid = arguments.get("resource_id")
+        times = ", ".join(f"{s['start_time'][:5]} = slot_id {s.get('id') or s.get('slot_id')}" for s in slots[:MAX_OFFERED])
+        where = f"resource_id {rid} on {day_name(date)} ({date})"
+        return {
+            "doctor_id": rid,
+            "preferred_date": date,
+            "offered": f"free times of {where}: {times}" if slots else f"no free times for {where}",
+        }
+
+    if tool_name in ("create_booking", "reschedule_booking") and data.get("success"):
+        booking = data.get("booking") or {}
+        what = "booked" if tool_name == "create_booking" else "rescheduled"
+        bid = booking.get("id")
+        bdate = str(booking.get("booking_date") or arguments.get("booking_date") or arguments.get("new_booking_date") or "")[:10]
+        return {
+            "appointment_id": bid,
+            "doctor_id": booking.get("resource_id") or arguments.get("resource_id"),
+            "slot_id": booking.get("slot_id") or arguments.get("slot_id") or arguments.get("new_slot_id"),
+            "preferred_date": bdate,
+            "booking_status": f"{what}: booking_id {bid}" + (f" on {bdate}" if bdate else ""),
+            "offered": USED,
+            "confirmed": "yes",
+            "stage": "done",
+        }
+
+    if tool_name == "cancel_booking" and data.get("success"):
+        return {
+            "appointment_id": arguments.get("booking_id"),
+            "booking_status": f"cancelled: booking_id {arguments.get('booking_id')}",
+            "offered": USED,
+            "confirmed": "yes",
+            "stage": "done",
+        }
+
+    if tool_name == "cancel_all_bookings" and data.get("success"):
+        return {
+            "booking_status": f"cancelled_all: {data.get('cancelled_count', 0)} bookings",
+            "offered": USED,
+            "confirmed": "yes",
+            "stage": "done",
+        }
+
+    if tool_name == "search_catalog" and data.get("success"):
+        extra = {
+            k: v
+            for k, v in {
+                "catalog_query": arguments.get("query"),
+                "catalog_locality": arguments.get("locality"),
+                "catalog_category": arguments.get("category"),
+                "catalog_max_price": arguments.get("max_price"),
+            }.items()
+            if v not in (None, "")
+        }
+        return {"extra": extra} if extra else {}
+
+    if tool_name == "join_waitlist" and data.get("success"):
+        return {"extra": {"waitlist_id": data.get("waitlist_id"), "waitlist_reason": data.get("reason")}}
+
+    if tool_name == "create_callback" and data.get("success"):
+        return {"extra": {"callback_id": data.get("callback_id")}}
+
     return {}
 
 

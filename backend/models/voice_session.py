@@ -12,6 +12,8 @@ class VoiceSession(Base):
     )
 
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    agent_id = Column(Integer, ForeignKey("agent_profiles.id"), nullable=True, index=True)
     caller_id = Column(String, default="")
     started_at = Column(String, nullable=False)  # ISO time, UTC
     ended_at = Column(String, default="")  # empty while the call is running
@@ -45,6 +47,8 @@ class SessionTurn(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     session_id = Column(Integer, ForeignKey("voice_sessions.id"), nullable=False, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    agent_id = Column(Integer, ForeignKey("agent_profiles.id"), nullable=True, index=True)
     number = Column(Integer, nullable=False)  # 0 is the greeting
     kind = Column(String, default="answer")  # "greeting" | "answer" | "interrupted"
 

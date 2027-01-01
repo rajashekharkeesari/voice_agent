@@ -17,5 +17,6 @@ class CustomTool(Base):
     headers_json = Column(Text, default="{}")
     parameters_json = Column(Text, default="[]")  # [{name, type, description, required}]
     timeout_seconds = Column(Integer, default=10)
+    risk_class = Column(String, default="write")  # read | write | sensitive (defaults to write for safety)
     enabled = Column(Boolean, default=True, index=True)
     created_at = Column(String, nullable=False)  # ISO time, UTC

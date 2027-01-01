@@ -1,0 +1,170 @@
+{
+  "pack_id": "generic",
+  "version": 1,
+  "display_name": "Generic Business",
+  "has_bookings": false,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "issue",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "understand",
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "How can I help you today?"
+      }
+    },
+    {
+      "name": "reference_id",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "Do you have a reference number?"
+      }
+    },
+    {
+      "name": "callback_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 3,
+      "stages": [
+        "act",
+        "close"
+      ],
+      "questions": {}
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "check_open_now",
+    "search_catalog",
+    "create_callback",
+    "send_whatsapp_message",
+    "escalate_to_human"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "check_open_now": "info",
+    "search_catalog": "search",
+    "create_callback": "callback",
+    "send_whatsapp_message": "notify",
+    "escalate_to_human": "escalate"
+  },
+  "stages": [
+    {
+      "name": "understand",
+      "capabilities": [
+        "info",
+        "search",
+        "escalate"
+      ]
+    },
+    {
+      "name": "look_up",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "act",
+      "capabilities": [
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    },
+    {
+      "name": "close",
+      "capabilities": [
+        "info",
+        "escalate"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice assistant for a business. Answer questions clearly from knowledge and create callbacks when needed.",
+    "flow": "Understand what the caller needs, look up business info or catalog items, create a callback request when follow-up is needed, and escalate to a human on request."
+  },
+  "guardrails": [
+    {
+      "id": "generic.g1",
+      "text": "Never make promises or commitments outside written business policy.",
+      "check": ""
+    },
+    {
+      "id": "generic.g2",
+      "text": "Escalate to a human staff member immediately when requested.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "professional",
+    "formality": "neutral",
+    "verbosity": "brief",
+    "max_reply_chars": 220,
+    "pace": "normal",
+    "confirm_style": "explicit",
+    "filler_set": "neutral",
+    "voice": "Avinash",
+    "tts_speed": 1.0,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 300,
+    "phone": 1200,
+    "issue": 900,
+    "open_ended": 850
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "business",
+      "category": "category",
+      "resource": "specialist",
+      "service": "service",
+      "booking": "request",
+      "contact": "customer"
+    },
+    "hi-IN": {
+      "business": "व्यवसाय",
+      "category": "श्रेणी",
+      "resource": "विशेषज्ञ",
+      "service": "सेवा",
+      "booking": "अनुरोध",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "వ్యాపారం",
+      "category": "విభాగం",
+      "resource": "నిపుణుడు",
+      "service": "సేవ",
+      "booking": "అభ్యర్థన",
+      "contact": "కస్టమర్"
+    }
+  },
+  "booking_rules": {},
+  "identification_rule": "none",
+  "required_contact_fields": [],
+  "starter_data": {
+    "categories": [],
+    "resources": [],
+    "services": [],
+    "catalog": [],
+    "knowledge": []
+  }
+}

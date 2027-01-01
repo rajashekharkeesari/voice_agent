@@ -1,0 +1,114 @@
+{
+  "business_type": "clinic",
+  "version": 1,
+  "display_name": "Medical Clinic",
+  "has_bookings": true,
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number",
+    "age"
+  ],
+  "booking_rules": {
+    "duration_minutes": 20,
+    "lead_time_minutes": 30,
+    "cancellation_window_hours": 2,
+    "capacity": 1
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "clinic",
+      "category": "specialty",
+      "resource": "doctor",
+      "service": "visit",
+      "booking": "appointment",
+      "contact": "patient"
+    },
+    "hi-IN": {
+      "business": "क्लिनिक",
+      "category": "विभाग",
+      "resource": "डॉक्टर",
+      "service": "जाँच",
+      "booking": "अपॉइंटमेंट",
+      "contact": "मरीज़"
+    },
+    "te-IN": {
+      "business": "క్లినిక్",
+      "category": "విభాగం",
+      "resource": "డాక్టర్",
+      "service": "చెక్‌అప్",
+      "booking": "అపాయింట్‌మెంట్",
+      "contact": "పేషెంట్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your details.",
+      "availability": "Checking open times.",
+      "book": "Booking your visit.",
+      "reschedule": "Updating your visit.",
+      "cancel": "Cancelling your visit."
+    },
+    "hi-IN": {
+      "lookup": "आपकी जानकारी देख रही हूँ।",
+      "availability": "खाली समय देख रही हूँ।",
+      "book": "आपकी अपॉइंटमेंट बुक कर रही हूँ।",
+      "reschedule": "समय बदल रही हूँ।",
+      "cancel": "बुकिंग रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ వివరాలు చూస్తున్నాను.",
+      "availability": "ఖాళీ సమయాలు చూస్తున్నాను.",
+      "book": "మీ అపాయింట్‌మెంట్ బుక్ చేస్తున్నాను.",
+      "reschedule": "సమయం మారుస్తున్నాను.",
+      "cancel": "అపాయింట్‌మెంట్ రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Collect full name and 10-digit phone number to find returning visitors. Read back the phone digits and confirm before calling tools. Always confirm practitioner, date, and time before booking, moving, or cancelling.",
+  "starter_categories": [
+    "General Practice",
+    "Pediatrics"
+  ],
+  "starter_resources": [
+    {
+      "name": "Dr. Kavita Rao",
+      "category": "General Practice"
+    }
+  ],
+  "starter_services": [
+    {
+      "name": "Clinic Consultation",
+      "duration_minutes": 20,
+      "price": 400
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "policy",
+      "title": "Follow-up",
+      "content": "Follow-up visits within 7 days are discounted."
+    }
+  ]
+}

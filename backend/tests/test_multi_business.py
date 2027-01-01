@@ -27,9 +27,14 @@ def test_real_estate_prompt_omits_hospital_directory_and_rules():
     }
     with (
         patch("backend.services.knowledge_service.get_active_agent", return_value=profile),
-        patch("backend.services.knowledge_service.format_knowledge_block", return_value="\n## Knowledge base\n- 3 BHK starts at ₹85L\n"),
+        patch(
+            "backend.services.knowledge_service.list_knowledge_entries",
+            return_value=[{"title": "Pricing", "category": "pricing", "content": "3 BHK starts at ₹85L"}],
+        ),
     ):
-        prompt = build_supervisor_prompt("t1", None, "en-IN", "Cardiology: Dr. Priya Nair (3)")
+        prompt = build_supervisor_prompt(
+            "t1", {"reason_for_call": "3 BHK price"}, "en-IN", "Cardiology: Dr. Priya Nair (3)"
+        )
     assert "Skyline Estates" in prompt
     assert "3 BHK starts at ₹85L" in prompt
     assert "Cardiology" not in prompt
@@ -44,9 +49,13 @@ def test_real_estate_load_tools_skips_hospital_mcp_tools():
         patch("backend.services.custom_tools_service.build_langchain_custom_tools", return_value=[]),
         patch("backend.services.custom_tools_service.get_custom_tools_version", return_value=1),
     ):
-        agent_runner._custom_tools_cache_key = None
+        agent_runner._custom_tools_cache_by_agent.clear()
         tools = asyncio.run(agent_runner._load_tools())
-    assert [t.name for t in tools] == ["escalate_to_human"]
+    names = {t.name for t in tools}
+    assert "escalate_to_human" in names
+    assert "book_appointment" not in names
+    assert "identify_patient" not in names
+    assert "list_available_doctors" not in names
 
 
 def test_custom_tools_http_session_is_reused():

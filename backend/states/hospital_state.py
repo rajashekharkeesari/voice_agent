@@ -69,3 +69,15 @@ class HospitalState(BaseModel):
     # Explicit expected answer type for dynamic endpointing (no LLM call needed):
     # "confirm" | "phone" | "name" | "doctor" | "department" | "time" | "date" | "open_ended" | ""
     expected_answer_type: str = ""
+
+    # Domain-specific call facts stored in graph state memory without separate state classes:
+    # e.g. real estate {"catalog_locality": "Gachibowli", "catalog_max_price": 12000000},
+    # salon {"service": "Haircut"}, support {"callback_id": 42}.
+    # Multi-tenant neutral slot layer (additive safe fields matching call_states table).
+    owner_id: int | None = None
+    slots_json: str = "{}"
+    extra: dict = Field(default_factory=dict)
+
+
+# Vertical-neutral alias so non-hospital code can refer to the shared call state cleanly.
+CallState = HospitalState

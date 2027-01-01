@@ -50,12 +50,32 @@ ENDPOINT_SILENCE_MS = {
     "date": int(os.getenv("ENDPOINT_CHOICE_MS", "450")),
     "normal": int(os.getenv("ENDPOINT_NORMAL_MS", "550")),
     "name": int(os.getenv("ENDPOINT_NAME_MS", "850")),
+    "locality": int(os.getenv("ENDPOINT_LOCALITY_MS", "700")),
+    "budget": int(os.getenv("ENDPOINT_BUDGET_MS", "800")),
+    "order_ref": int(os.getenv("ENDPOINT_ORDER_REF_MS", "1000")),
+    "issue": int(os.getenv("ENDPOINT_ISSUE_MS", "950")),
     "open_ended": int(os.getenv("ENDPOINT_OPEN_MS", "850")),
     "phone": int(os.getenv("ENDPOINT_PHONE_MS", "1200")),
 }
 
+# Per-vertical conservative silence multipliers (never cut callers off mid-thought).
+DEFAULT_ENDPOINTING_PROFILES: dict[str, dict[str, int]] = {
+    "hospital": {"confirm": 300, "phone": 1200, "name": 850, "open_ended": 850},
+    "clinic": {"confirm": 300, "phone": 1200, "name": 850, "open_ended": 850},
+    "dental": {"confirm": 300, "phone": 1200, "name": 850, "open_ended": 850},
+    "diagnostic_lab": {"confirm": 300, "phone": 1200, "name": 850, "open_ended": 850},
+    "salon": {"confirm": 280, "phone": 1100, "time": 360, "open_ended": 750},
+    "real_estate": {"confirm": 320, "phone": 1200, "locality": 750, "budget": 900, "open_ended": 950},
+    "customer_support": {"confirm": 320, "phone": 1200, "order_ref": 1050, "issue": 1050, "open_ended": 1000},
+    "service_desk": {"confirm": 300, "phone": 1200, "issue": 900, "open_ended": 850},
+}
 
-def endpoint_silence_ms(expected_type: str) -> int:
+
+def endpoint_silence_ms(expected_type: str, business_type: str = "") -> int:
+    if business_type:
+        profile = DEFAULT_ENDPOINTING_PROFILES.get(business_type.strip().lower(), {})
+        if expected_type in profile:
+            return profile[expected_type]
     return ENDPOINT_SILENCE_MS.get(expected_type, ENDPOINT_SILENCE_MS["normal"])
 
 

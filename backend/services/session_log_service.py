@@ -60,14 +60,29 @@ class SessionLogService:
     def __init__(self, db):
         self.db = db
 
-    def start_session(self, caller_id: str) -> int:
-        session = VoiceSession(caller_id=caller_id, started_at=_now())
+    def start_session(self, caller_id: str, owner_id: int | None = None, agent_id: int | None = None) -> int:
+        session = VoiceSession(
+            caller_id=caller_id,
+            owner_id=owner_id,
+            agent_id=agent_id,
+            started_at=_now(),
+        )
         self.db.add(session)
         self.db.commit()
         return session.id
 
-    def add_turn(self, session_id: int, turn: dict):
-        row = SessionTurn(session_id=session_id, **{name: turn.get(name) for name in TURN_FIELDS})
+    def add_turn(self, session_id: int, turn: dict, owner_id: int | None = None, agent_id: int | None = None):
+        if owner_id is None or agent_id is None:
+            parent = self.db.get(VoiceSession, session_id)
+            if parent is not None:
+                owner_id = parent.owner_id if owner_id is None else owner_id
+                agent_id = parent.agent_id if agent_id is None else agent_id
+        row = SessionTurn(
+            session_id=session_id,
+            owner_id=owner_id,
+            agent_id=agent_id,
+            **{name: turn.get(name) for name in TURN_FIELDS},
+        )
         row.tools_json = json.dumps(turn["tools"], ensure_ascii=False)
         row.models_json = json.dumps(turn["models"], ensure_ascii=False)
         self.db.add(row)
@@ -103,23 +118,40 @@ class SessionLogService:
             session.sentiment = analytics["sentiment"]
         self.db.commit()
 
-    def list_sessions(self, limit: int = 50, offset: int = 0) -> list[dict]:
+    def list_sessions(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        owner_id: int | None = None,
+        agent_id: int | None = None,
+    ) -> list[dict]:
+        q = self.db.query(VoiceSession)
+        if owner_id is not None:
+            q = q.filter(VoiceSession.owner_id == owner_id)
+        if agent_id is not None:
+            q = q.filter(VoiceSession.agent_id == agent_id)
         sessions = (
-            self.db.query(VoiceSession)
-            .order_by(VoiceSession.id.desc())
+            q.order_by(VoiceSession.id.desc())
             .offset(max(0, offset))
             .limit(max(1, min(limit, 200)))
             .all()
         )
         return [self._session_dict(s) for s in sessions]
 
-    def count_sessions(self) -> int:
-        return self.db.query(VoiceSession).count()
+    def count_sessions(self, owner_id: int | None = None, agent_id: int | None = None) -> int:
+        q = self.db.query(VoiceSession)
+        if owner_id is not None:
+            q = q.filter(VoiceSession.owner_id == owner_id)
+        if agent_id is not None:
+            q = q.filter(VoiceSession.agent_id == agent_id)
+        return q.count()
 
-    def get_session(self, session_id: int) -> dict | None:
-        """The session with all its responses, oldest first."""
+    def get_session(self, session_id: int, owner_id: int | None = None) -> dict | None:
+        """The session with all its responses, oldest first (scoped to owner_id when provided)."""
         session = self.db.get(VoiceSession, session_id)
         if session is None:
+            return None
+        if owner_id is not None and session.owner_id != owner_id:
             return None
         turns = (
             self.db.query(SessionTurn)
@@ -136,15 +168,20 @@ class SessionLogService:
             "turns": turn_dicts,
         }
 
-    def get_slo_summary(self, limit_sessions: int = 10) -> dict:
+    def get_slo_summary(
+        self,
+        limit_sessions: int = 10,
+        owner_id: int | None = None,
+        agent_id: int | None = None,
+    ) -> dict:
         """Per-turn-type and per-model latency/token SLOs across the latest sessions."""
         safe_limit = max(1, min(limit_sessions, 100))
-        sessions = (
-            self.db.query(VoiceSession)
-            .order_by(VoiceSession.id.desc())
-            .limit(safe_limit)
-            .all()
-        )
+        q = self.db.query(VoiceSession)
+        if owner_id is not None:
+            q = q.filter(VoiceSession.owner_id == owner_id)
+        if agent_id is not None:
+            q = q.filter(VoiceSession.agent_id == agent_id)
+        sessions = q.order_by(VoiceSession.id.desc()).limit(safe_limit).all()
         session_ids = [s.id for s in sessions]
         if not session_ids:
             return {"sessions": 0, "turns": 0, "overall": _bucket_stats([], 0), "turn_types": {}, "models": {}}
@@ -194,6 +231,8 @@ class SessionLogService:
     def _session_dict(s: VoiceSession) -> dict:
         return {
             "id": s.id,
+            "owner_id": s.owner_id,
+            "agent_id": s.agent_id,
             "caller_id": s.caller_id,
             "started_at": s.started_at,
             "ended_at": s.ended_at,

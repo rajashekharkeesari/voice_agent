@@ -1,0 +1,118 @@
+{
+  "business_type": "hospital",
+  "version": 1,
+  "display_name": "Hospital",
+  "has_bookings": true,
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number",
+    "age"
+  ],
+  "booking_rules": {
+    "duration_minutes": 30,
+    "lead_time_minutes": 30,
+    "cancellation_window_hours": 2,
+    "capacity": 1
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "hospital",
+      "category": "department",
+      "resource": "doctor",
+      "service": "consultation",
+      "booking": "appointment",
+      "contact": "patient"
+    },
+    "hi-IN": {
+      "business": "अस्पताल",
+      "category": "विभाग",
+      "resource": "डॉक्टर",
+      "service": "परामर्श",
+      "booking": "अपॉइंटमेंट",
+      "contact": "मरीज़"
+    },
+    "te-IN": {
+      "business": "ఆసుపత్రి",
+      "category": "విభాగం",
+      "resource": "డాక్టర్",
+      "service": "కన్సల్టేషన్",
+      "booking": "అపాయింట్‌మెంట్",
+      "contact": "పేషెంట్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your record.",
+      "availability": "Checking available times.",
+      "book": "Booking your appointment.",
+      "reschedule": "Moving your appointment.",
+      "cancel": "Cancelling your appointment."
+    },
+    "hi-IN": {
+      "lookup": "आपका रिकॉर्ड देख रही हूँ।",
+      "availability": "खाली समय देख रही हूँ।",
+      "book": "आपकी अपॉइंटमेंट बुक कर रही हूँ।",
+      "reschedule": "आपकी अपॉइंटमेंट बदल रही हूँ।",
+      "cancel": "आपकी अपॉइंटमेंट रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ రికార్డు చూస్తున్నాను.",
+      "availability": "ఖాళీ సమయాలు చూస్తున్నాను.",
+      "book": "మీ అపాయింట్‌మెంట్ బుక్ చేస్తున్నాను.",
+      "reschedule": "మీ అపాయింట్‌మెంట్ మారుస్తున్నాను.",
+      "cancel": "మీ అపాయింట్‌మెంట్ రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Ask for full name and 10-digit phone number to identify returning patients. Read the phone number back as single digits and confirm before searching. Never accept a doctor's name as the patient's name. Before booking, rescheduling, or cancelling, read back the doctor, date, and time and ask to confirm.",
+  "starter_categories": [
+    "Cardiology",
+    "Dermatology",
+    "ENT",
+    "General Medicine",
+    "Orthopedics",
+    "Pediatrics"
+  ],
+  "starter_resources": [],
+  "starter_services": [
+    {
+      "name": "General Consultation",
+      "duration_minutes": 20,
+      "price": 500
+    },
+    {
+      "name": "Specialist Consultation",
+      "duration_minutes": 30,
+      "price": 800
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "faq",
+      "title": "24/7 Emergency",
+      "content": "Emergency and ambulance services run 24/7."
+    }
+  ]
+}

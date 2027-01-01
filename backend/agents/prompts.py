@@ -193,14 +193,48 @@ language later, switch with them.
 """
 
 
+def _state_labels_for_active() -> tuple[tuple[str, str], ...]:
+    """Use hospital labels byte-identically for hospital/clinic; template vocabulary for other domains."""
+    if not _is_non_hospital_profile():
+        return _STATE_LABELS
+    try:
+        from backend.services.knowledge_service import get_active_agent
+        from backend.services.template_service import get_vocabulary
+
+        active = get_active_agent() or {}
+        btype = str(active.get("business_type") or "service_desk").strip().lower()
+        vocab = get_vocabulary(btype, "en-IN")
+        contact = vocab.get("contact", "contact")
+        resource = vocab.get("resource", "resource")
+        booking = vocab.get("booking", "booking")
+        overrides = {
+            "patient_name": f"{contact} name",
+            "patient_id": "contact_id",
+            "existing_patient": f"returning {contact}",
+            "doctor_name": resource,
+            "doctor_id": "resource_id",
+            "upcoming_appointments": f"{contact}'s upcoming {booking}s (take booking ids only from here)",
+            "appointment_id": "booking_id",
+            "booking_status": f"last {booking} result",
+        }
+        return tuple((key, overrides.get(key, label)) for key, label in _STATE_LABELS)
+    except Exception:  # noqa: BLE001
+        return _STATE_LABELS
+
+
 def _known_facts(call_state: dict | None) -> str:
     if not call_state:
         return "- Nothing recorded yet. This is the start of the call."
     lines = []
-    for key, label in _STATE_LABELS:
+    for key, label in _state_labels_for_active():
         value = call_state.get(key)
         if value not in (None, "", 0, "-"):  # "-" is how auto_save marks an offer as used up
             lines.append(f"- {label}: {value}")
+    extra = call_state.get("extra")
+    if isinstance(extra, dict):
+        for ek, ev in extra.items():
+            if ev not in (None, ""):
+                lines.append(f"- {str(ek).replace('_', ' ')}: {ev}")
     return "\n".join(lines) or "- Nothing recorded yet. This is the start of the call."
 
 
@@ -216,6 +250,9 @@ Already recorded for this call (don't ask again):
 """
 
 
+MAX_CUSTOM_INSTRUCTIONS_CHARS = 1500
+
+
 def _persona_block() -> str:
     """Use the active AgentProfile if one is configured, else env defaults (Mia / City Care Hospital)."""
     from backend.services.knowledge_service import get_active_agent
@@ -225,7 +262,7 @@ def _persona_block() -> str:
         name = profile["agent_name"]
         business = profile["business_name"]
         btype = profile.get("business_type") or "hospital"
-        extra = profile.get("custom_instructions") or ""
+        extra = (profile.get("custom_instructions") or "")[:MAX_CUSTOM_INSTRUCTIONS_CHARS]
         base = (
             f"\nYou are {name}, the friendly front-desk receptionist for {business} ({btype}),\n"
             "talking with a caller on a voice call. Everything you write is read aloud.\n"
@@ -260,15 +297,46 @@ def _is_non_hospital_profile() -> bool:
 def _compose(role: str, *blocks: str, call_state, language: str, directory: str) -> str:
     """Static text first (cacheable), then the directory, knowledge base, language and live context."""
     if _is_non_hospital_profile():
-        parts = (
-            _persona_block(),
-            _VOICE_RULES,
-            "\nAnswer using the Knowledge base and any available tools. Keep replies accurate, natural, and concise. Only claim an action succeeded after its tool returned success.\n",
-            _knowledge_block(),
-            _language_block(language),
-            _context_block(call_state),
-        )
-        return "".join(parts).strip() + "\n"
+        from backend.services.guardrails import compose_guardrail_block, get_or_build_static_prefix
+        from backend.services.kb_retrieval import format_retrieved_knowledge
+        from backend.services.knowledge_service import get_active_agent, list_knowledge_entries
+        from backend.services.persona_service import build_style_block, get_persona
+        from backend.services.template_service import get_template, get_vocabulary
+
+        profile = get_active_agent() or {}
+        agent_id = profile.get("id")
+        owner_id = profile.get("owner_id")
+        btype = profile.get("business_type") or "service_desk"
+        tpl = get_template(btype)
+        vocab = get_vocabulary(btype, language)
+
+        def _build_static_prefix() -> str:
+            persona = get_persona(btype, profile.get("persona") if isinstance(profile.get("persona"), dict) else None)
+            guardrail_block = compose_guardrail_block(
+                btype,
+                extra_instructions=profile.get("custom_instructions") or "",
+            )
+            vocab_line = (
+                f"\nUse these terms naturally: business={vocab['business']}, "
+                f"category={vocab['category']}, resource={vocab['resource']}, "
+                f"service={vocab['service']}, booking={vocab['booking']}, contact={vocab['contact']}.\n"
+            )
+            flow_block = f"\n## Business flow\n{tpl['flow_prompt']}\n"
+            style_block = f"\n{build_style_block(persona)}\n"
+            return "".join((_persona_block(), _VOICE_RULES, vocab_line, flow_block, style_block, f"\n{guardrail_block}\n"))
+
+        static_prefix = get_or_build_static_prefix(agent_id, _build_static_prefix)
+
+        kb_block = ""
+        if agent_id:
+            query = str((call_state or {}).get("reason_for_call") or "")
+            if query:
+                try:
+                    entries = list_knowledge_entries(int(agent_id))
+                    kb_block = "\n" + format_retrieved_knowledge(owner_id, int(agent_id), query, entries=entries) + "\n"
+                except Exception:  # noqa: BLE001
+                    kb_block = ""
+        return "".join((static_prefix, kb_block, _language_block(language), _context_block(call_state))).strip() + "\n"
     parts = (
         _persona_block(),
         role,

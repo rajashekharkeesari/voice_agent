@@ -54,8 +54,17 @@ def record(details: dict) -> dict:
     """Remember details of the call for the running node. Memory only: no database."""
     known = _known(details)
     collector = _turn_details.get()
-    if known and collector is not None:
-        collector.update(known)
+    extra = details.get("extra")
+    if collector is not None:
+        if known:
+            collector.update(known)
+        if isinstance(extra, dict) and extra:
+            merged = dict(collector.get("extra") or {})
+            merged.update({k: v for k, v in extra.items() if v not in (None, "")})
+            if merged:
+                collector["extra"] = merged
+    if isinstance(extra, dict) and extra:
+        return {**known, "extra": extra}
     return known
 
 
@@ -84,4 +93,8 @@ def so_far() -> dict:
 
 def from_state(state) -> dict:
     """The record of the call, as the dict the prompt shows to the model."""
-    return {name: getattr(state, name, None) for name in CALL_STATE_FIELDS}
+    data = {name: getattr(state, name, None) for name in CALL_STATE_FIELDS}
+    extra = getattr(state, "extra", None)
+    if isinstance(extra, dict) and extra:
+        data["extra"] = extra
+    return data

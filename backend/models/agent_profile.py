@@ -16,7 +16,13 @@ class AgentProfile(Base):
     greeting_text = Column(Text, default="")
     custom_instructions = Column(Text, default="")
     voice = Column(String, default="Avinash")
-    is_active = Column(Boolean, default=False, index=True)
+    is_active = Column(Boolean, default=False, index=True)  # legacy alias; scoped per owner
+    is_default = Column(Boolean, default=False, index=True)  # default agent for this owner
+    use_builtin_db = Column(Boolean, default=True)  # True: built-in DB tools (+ custom tools); False: custom CRM tools only
+    persona_json = Column(Text, default="{}")  # Optional overrides for PersonaConfig
+    domain_pack = Column(String, default="")  # Defaults to business_type when empty
+    pack_version = Column(Integer, default=1)  # Pinned pack version
+    pack_overrides_json = Column(Text, default="{}")  # Tenant overrides (persona, disabled_tools, etc.)
     created_at = Column(String, nullable=False)  # ISO time, UTC
 
 

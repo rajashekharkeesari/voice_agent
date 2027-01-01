@@ -118,13 +118,35 @@ def is_likely_incomplete(user_text: str) -> bool:
     return any(cleaned.endswith(end) for end in _INCOMPLETE_ENDINGS)
 
 
-def tools_for_route(route: str, default_names: tuple[str, ...] | list[str]) -> tuple[str, ...]:
-    """Return the minimal tool tuple for a classified route, intersecting with node defaults."""
-    if route not in ROUTE_TOOLS:
-        return tuple(default_names)
-    allowed = set(ROUTE_TOOLS[route])
-    # Always allow custom/MCP tools that aren't core hospital tools only when route == "other".
-    return tuple(name for name in default_names if name in allowed)
+def tools_for_route(
+    route: str,
+    default_names: tuple[str, ...] | list[str],
+    capability_overrides: dict[str, str] | None = None,
+) -> tuple[str, ...]:
+    """Return the capability-scoped tools for a route, intersecting with the agent's scoped tools.
+
+    Never drops tools to an empty set on an actionable route by accident: if a route would
+    produce an empty set for an agent that has tools, keep the agent's full scoped set and warn.
+    """
+    from backend.services.tool_registry import ROUTE_CAPABILITIES, get_tool_capability
+
+    defaults = tuple(default_names)
+    if not defaults or route not in ROUTE_CAPABILITIES:
+        return defaults
+    wanted_caps = set(ROUTE_CAPABILITIES[route])
+    if not wanted_caps:
+        return ()
+    matched = tuple(
+        name for name in defaults if get_tool_capability(name, capability_overrides) in wanted_caps
+    )
+    if not matched:
+        logger.warning(
+            "Capability route '{}' matched 0 tools from {}; keeping full scoped tool set.",
+            route,
+            defaults,
+        )
+        return defaults
+    return matched
 
 
 def filler_kind_for_route(route: str) -> str:

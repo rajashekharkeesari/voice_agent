@@ -1,0 +1,120 @@
+{
+  "business_type": "real_estate",
+  "version": 1,
+  "display_name": "Real Estate",
+  "has_bookings": true,
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number"
+  ],
+  "booking_rules": {
+    "duration_minutes": 45,
+    "lead_time_minutes": 120,
+    "cancellation_window_hours": 4,
+    "capacity": 1
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "search_catalog",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "property agency",
+      "category": "property type",
+      "resource": "listing",
+      "service": "viewing",
+      "booking": "site visit",
+      "contact": "lead"
+    },
+    "hi-IN": {
+      "business": "प्रॉपर्टी एजेंसी",
+      "category": "प्रॉपर्टी टाइप",
+      "resource": "प्रॉपर्टी",
+      "service": "विजिट",
+      "booking": "साइट विजिट",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "ప్రాపర్టీ ఏజెన్సీ",
+      "category": "ప్రాపర్టీ రకం",
+      "resource": "ప్రాపర్టీ",
+      "service": "విజిట్",
+      "booking": "సైట్ విజిట్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking your details.",
+      "availability": "Searching matching properties.",
+      "book": "Scheduling your site visit.",
+      "reschedule": "Updating your site visit.",
+      "cancel": "Cancelling your site visit."
+    },
+    "hi-IN": {
+      "lookup": "आपकी जानकारी देख रही हूँ।",
+      "availability": "उपलब्ध प्रॉपर्टी देख रही हूँ।",
+      "book": "साइट विजिट बुक कर रही हूँ।",
+      "reschedule": "विजिट का समय बदल रही हूँ।",
+      "cancel": "साइट विजिट रद्द कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "మీ వివరాలు చూస్తున్నాను.",
+      "availability": "ఉన్న ప్రాపర్టీలు చూస్తున్నాను.",
+      "book": "సైట్ విజిట్ బుక్ చేస్తున్నాను.",
+      "reschedule": "సమయం మారుస్తున్నాను.",
+      "cancel": "సైట్ విజిట్ రద్దు చేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Understand preferred locality, budget, and property type. Use search_catalog (returns up to 3 listings) before offering properties. Collect name and 10-digit phone number to schedule a site visit. Always read back the listing, date, and time and confirm before creating, moving, or cancelling a site visit.",
+  "starter_categories": [
+    "2 BHK Apartment",
+    "3 BHK Apartment",
+    "Villa"
+  ],
+  "starter_resources": [],
+  "starter_services": [
+    {
+      "name": "Site Visit",
+      "duration_minutes": 45,
+      "price": 0
+    }
+  ],
+  "starter_catalog": [
+    {
+      "item_type": "listing",
+      "title": "Greenview 3 BHK",
+      "locality": "Gachibowli",
+      "category": "3 BHK Apartment",
+      "price": 12500000,
+      "description": "1850 sq ft, ready to move, gated community."
+    }
+  ],
+  "starter_knowledge": [
+    {
+      "category": "faq",
+      "title": "RERA Verified",
+      "content": "All listed projects are RERA registered."
+    }
+  ]
+}

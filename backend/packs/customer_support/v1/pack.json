@@ -1,0 +1,216 @@
+{
+  "pack_id": "customer_support",
+  "version": 1,
+  "display_name": "Customer Support",
+  "has_bookings": false,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "issue",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "understand",
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "What issue are you facing?"
+      }
+    },
+    {
+      "name": "order_ref",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "look_up",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "What is your order reference?"
+      }
+    },
+    {
+      "name": "urgency",
+      "type": "string",
+      "required": false,
+      "ask_order": 3,
+      "stages": [
+        "understand",
+        "act"
+      ],
+      "questions": {
+        "en-IN": "How urgent is this?"
+      }
+    },
+    {
+      "name": "ticket_id",
+      "type": "int",
+      "required": false,
+      "ask_order": 4,
+      "stages": [
+        "act",
+        "close"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "resolution",
+      "type": "string",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "close"
+      ],
+      "questions": {}
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "search_catalog",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "search_catalog": "search",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify"
+  },
+  "stages": [
+    {
+      "name": "understand",
+      "capabilities": [
+        "info",
+        "search",
+        "escalate"
+      ]
+    },
+    {
+      "name": "look_up",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "act",
+      "capabilities": [
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    },
+    {
+      "name": "close",
+      "capabilities": [
+        "info",
+        "escalate"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice receptionist for a Customer Support.",
+    "flow": "Answer questions concisely using the knowledge base and search_catalog. If unresolved or requested by the caller, create a support ticket/callback with name, phone number, and issue summary, or escalate_to_human."
+  },
+  "guardrails": [
+    {
+      "id": "customer_support.g1",
+      "text": "Verify caller identity before sharing account or order details.",
+      "check": ""
+    },
+    {
+      "id": "customer_support.g2",
+      "text": "Never promise refunds, replacements, or compensation beyond the written policy.",
+      "check": ""
+    },
+    {
+      "id": "customer_support.g3",
+      "text": "Escalate to a human immediately on anger, legal threats, or safety complaints.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "calm",
+    "formality": "neutral",
+    "verbosity": "brief",
+    "max_reply_chars": 220,
+    "pace": "normal",
+    "confirm_style": "explicit",
+    "filler_set": "support",
+    "voice": "Avinash",
+    "tts_speed": 0.98,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 320,
+    "phone": 1200,
+    "order_ref": 1050,
+    "issue": 1050,
+    "open_ended": 1000
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "support desk",
+      "category": "topic",
+      "resource": "specialist",
+      "service": "assistance",
+      "booking": "ticket",
+      "contact": "customer"
+    },
+    "hi-IN": {
+      "business": "सपोर्ट डेस्क",
+      "category": "विषय",
+      "resource": "प्रतिनिधि",
+      "service": "सहायता",
+      "booking": "टिकट",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "సపోర్ట్ డెస్క్",
+      "category": "అంశం",
+      "resource": "ప్రతినిధి",
+      "service": "సహాయం",
+      "booking": "టికెట్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "booking_rules": {
+    "duration_minutes": 0,
+    "lead_time_minutes": 0,
+    "cancellation_window_hours": 0,
+    "capacity": 0
+  },
+  "identification_rule": "none",
+  "required_contact_fields": [
+    "phone_number"
+  ],
+  "starter_data": {
+    "categories": [
+      "Billing",
+      "Technical",
+      "Returns"
+    ],
+    "resources": [],
+    "services": [],
+    "catalog": [],
+    "knowledge": [
+      {
+        "category": "policy",
+        "title": "Support Hours",
+        "content": "Live agents are available Monday to Saturday, 9 AM to 7 PM."
+      }
+    ]
+  }
+}

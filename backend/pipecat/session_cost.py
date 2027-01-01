@@ -336,12 +336,12 @@ class SessionCost:
         self._saving.add(task)
         task.add_done_callback(self._saving.discard)
 
-    async def start(self, caller_id: str):
+    async def start(self, caller_id: str, owner_id: int | None = None, agent_id: int | None = None):
         """Create the session row, so its responses can be saved."""
         self.started_at = time.monotonic()
         self._recording = True
         try:
-            self.session_id = await asyncio.to_thread(_db_start_session, caller_id)
+            self.session_id = await asyncio.to_thread(_db_start_session, caller_id, owner_id, agent_id)
         except Exception as error:  # noqa: BLE001 - the call works without the log
             logger.warning("Could not create the session row ({}).", error)
         finally:
@@ -384,9 +384,9 @@ class SessionCost:
 
 
 # ---- database helpers (run in a thread) ---------------------------------------
-def _db_start_session(caller_id: str) -> int:
+def _db_start_session(caller_id: str, owner_id: int | None = None, agent_id: int | None = None) -> int:
     with get_session() as db:
-        return SessionLogService(db).start_session(caller_id)
+        return SessionLogService(db).start_session(caller_id, owner_id=owner_id, agent_id=agent_id)
 
 
 def _db_save_turn(session_id: int, turn: dict, summary: dict, turn_count: int):

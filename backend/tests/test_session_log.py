@@ -123,19 +123,38 @@ def test_nothing_is_saved_without_start(db):
         assert SessionLogService(s).list_sessions() == []
 
 
-def test_sessions_api(db):
+def test_sessions_api(db, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from backend.pipecat.pipeline import runner_app
+    from backend.db import connection
+    from backend.models.user import User
+    from backend.services.auth_service import create_access_token
+
+    # Avoid connecting to live Neon DB when pipeline.py runs init_db() at import time.
+    monkeypatch.setattr(connection, "init_db", lambda: None)
+    from backend.pipecat import pipeline
 
     with db() as s:
+        user = User(
+            email="sessions_test@example.com",
+            password_hash="hashed",
+            full_name="Test Owner",
+            hospital_name="Test Clinic",
+            created_at="2027-01-01T00:00:00+00:00",
+        )
+        s.add(user)
+        s.commit()
+        s.refresh(user)
+        token = create_access_token({"id": user.id, "email": user.email})
         service = SessionLogService(s)
-        session_id = service.start_session("caller-2")
+        session_id = service.start_session("caller-2", owner_id=user.id)
 
-    client = TestClient(runner_app)
-    assert client.get("/api/sessions").json()[0]["id"] == session_id
-    assert client.get(f"/api/sessions/{session_id}").json()["turns"] == []
-    assert client.get("/api/sessions/99999").status_code == 404
+    client = TestClient(pipeline.runner_app)
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/sessions").status_code == 401
+    assert client.get("/api/sessions", headers=headers).json()[0]["id"] == session_id
+    assert client.get(f"/api/sessions/{session_id}", headers=headers).json()["turns"] == []
+    assert client.get("/api/sessions/99999", headers=headers).status_code == 404
 
 
 def test_graph_records_a_response_with_its_filler(db, monkeypatch):

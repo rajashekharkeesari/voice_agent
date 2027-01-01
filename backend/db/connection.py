@@ -83,6 +83,74 @@ def init_db():
 
     Base.metadata.create_all(bind=engine)
     add_missing_columns()
+    backfill_legacy_owner()
+
+
+def backfill_legacy_owner() -> int | None:
+    """Assign existing NULL owner_id rows to LEGACY_OWNER_EMAIL or the first created user.
+
+    Safe and idempotent: never overwrites non-NULL owner_id values, never deletes rows.
+    """
+    from sqlalchemy import inspect, text
+
+    legacy_email = os.getenv("LEGACY_OWNER_EMAIL", "").strip().lower()
+    inspector = inspect(engine)
+    if not inspector.has_table("users"):
+        return None
+    with engine.begin() as connection:
+        owner_id = None
+        if legacy_email:
+            row = connection.execute(
+                text("SELECT id FROM users WHERE lower(email) = :email ORDER BY id ASC LIMIT 1"),
+                {"email": legacy_email},
+            ).first()
+            if row:
+                owner_id = row[0]
+        if owner_id is None:
+            row = connection.execute(text("SELECT id FROM users ORDER BY id ASC LIMIT 1")).first()
+            if row:
+                owner_id = row[0]
+        if owner_id is None:
+            return None
+
+        default_agent_row = None
+        if inspector.has_table("agent_profiles"):
+            cols = {c["name"] for c in inspector.get_columns("agent_profiles")}
+            if "owner_id" in cols:
+                connection.execute(
+                    text('UPDATE "agent_profiles" SET "owner_id" = :oid WHERE "owner_id" IS NULL'),
+                    {"oid": owner_id},
+                )
+            if "is_default" in cols and "is_active" in cols:
+                connection.execute(
+                    text('UPDATE "agent_profiles" SET "is_default" = "is_active" WHERE "is_default" IS NULL')
+                )
+            default_agent_row = connection.execute(
+                text(
+                    'SELECT id FROM "agent_profiles" WHERE "owner_id" = :oid '
+                    'ORDER BY COALESCE("is_default", false) DESC, COALESCE("is_active", false) DESC, id DESC LIMIT 1'
+                ),
+                {"oid": owner_id},
+            ).first()
+        default_agent_id = default_agent_row[0] if default_agent_row else None
+
+        for table in Base.metadata.sorted_tables:
+            if table.name in ("users", "agent_profiles", "channel_numbers"):
+                continue
+            if not inspector.has_table(table.name):
+                continue
+            cols = {c["name"] for c in inspector.get_columns(table.name)}
+            if "owner_id" in cols:
+                connection.execute(
+                    text(f'UPDATE "{table.name}" SET "owner_id" = :oid WHERE "owner_id" IS NULL'),
+                    {"oid": owner_id},
+                )
+            if default_agent_id is not None and "agent_id" in cols:
+                connection.execute(
+                    text(f'UPDATE "{table.name}" SET "agent_id" = :aid WHERE "agent_id" IS NULL'),
+                    {"aid": default_agent_id},
+                )
+    return owner_id
 
 
 def add_missing_columns():

@@ -342,6 +342,23 @@ def expected_tool_kind(user_text: str, last_bot_reply: str, caller_text_before: 
     return ""
 
 
+def filler_for_business(business_type: str | None, kind: str, language: str = "en-IN") -> str:
+    """Localized filler line from the business template (en-IN, hi-IN, te-IN)."""
+    from backend.services.template_service import get_template
+
+    tpl = get_template(business_type)
+    fillers = tpl.get("fillers") or {}
+    lang_map = fillers.get(language) or fillers.get("en-IN") or {}
+    mapped_kind = {
+        "patient": "lookup",
+        "availability": "availability",
+        "book": "book",
+        "reschedule": "reschedule",
+        "cancel": "cancel",
+    }.get(kind, "lookup")
+    return lang_map.get(mapped_kind) or ""
+
+
 def early_line(user_text: str, language: str, last_bot_reply: str, caller_text_before: str = "") -> str:
     """The tool line to say at once, before the model has even answered, or "".
 
@@ -350,6 +367,11 @@ def early_line(user_text: str, language: str, last_bot_reply: str, caller_text_b
     kind = expected_tool_kind(user_text, last_bot_reply, caller_text_before)
     if not kind:
         return ""
+    from backend.services.tenant_context import current_call_context
+
+    ctx = current_call_context.get()
+    if ctx is not None and ctx.business_type not in ("", "hospital", "clinic"):
+        return filler_for_business(ctx.business_type, kind, language)
     options = [option for option in LINES.get(language, LINES["en-IN"])[kind] if "{doctor}" not in option]
     return _pick(options)
 

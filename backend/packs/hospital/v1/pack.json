@@ -1,0 +1,281 @@
+{
+  "pack_id": "hospital",
+  "version": 1,
+  "display_name": "Hospital",
+  "has_bookings": true,
+  "languages": [
+    "en-IN",
+    "hi-IN",
+    "te-IN"
+  ],
+  "slots": [
+    {
+      "name": "resource",
+      "type": "string",
+      "required": true,
+      "ask_order": 1,
+      "stages": [
+        "find",
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which doctor?"
+      }
+    },
+    {
+      "name": "service",
+      "type": "string",
+      "required": false,
+      "ask_order": 2,
+      "stages": [
+        "find",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which department?"
+      }
+    },
+    {
+      "name": "date",
+      "type": "string",
+      "required": true,
+      "ask_order": 3,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which date?"
+      }
+    },
+    {
+      "name": "time",
+      "type": "string",
+      "required": true,
+      "ask_order": 4,
+      "stages": [
+        "choose_time",
+        "confirm"
+      ],
+      "questions": {
+        "en-IN": "Which time?"
+      }
+    },
+    {
+      "name": "selected_slot",
+      "type": "int",
+      "required": false,
+      "ask_order": 5,
+      "stages": [
+        "confirm"
+      ],
+      "questions": {}
+    },
+    {
+      "name": "booking_ref",
+      "type": "int",
+      "required": false,
+      "ask_order": 6,
+      "stages": [
+        "done"
+      ],
+      "questions": {}
+    }
+  ],
+  "enabled_tools": [
+    "get_business_info",
+    "list_categories",
+    "list_resources",
+    "find_resource",
+    "list_services",
+    "list_available_slots",
+    "identify_contact",
+    "register_contact",
+    "get_contact_bookings",
+    "create_booking",
+    "reschedule_booking",
+    "cancel_booking",
+    "cancel_all_bookings",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message",
+    "get_booking_details",
+    "update_contact",
+    "join_waitlist"
+  ],
+  "capability_map": {
+    "get_business_info": "info",
+    "list_categories": "info",
+    "list_resources": "search",
+    "find_resource": "search",
+    "list_services": "info",
+    "list_available_slots": "availability",
+    "identify_contact": "identify",
+    "register_contact": "register",
+    "get_contact_bookings": "lookup",
+    "create_booking": "book",
+    "reschedule_booking": "change",
+    "cancel_booking": "cancel",
+    "cancel_all_bookings": "cancel",
+    "create_callback": "callback",
+    "escalate_to_human": "escalate",
+    "check_open_now": "info",
+    "send_whatsapp_message": "notify",
+    "get_booking_details": "lookup",
+    "update_contact": "register",
+    "join_waitlist": "callback"
+  },
+  "stages": [
+    {
+      "name": "identify",
+      "capabilities": [
+        "identify",
+        "register",
+        "info"
+      ]
+    },
+    {
+      "name": "find",
+      "capabilities": [
+        "search",
+        "info"
+      ]
+    },
+    {
+      "name": "choose_time",
+      "capabilities": [
+        "availability",
+        "search"
+      ]
+    },
+    {
+      "name": "confirm",
+      "capabilities": [
+        "book",
+        "change",
+        "cancel",
+        "lookup"
+      ]
+    },
+    {
+      "name": "done",
+      "capabilities": [
+        "info",
+        "callback",
+        "escalate",
+        "notify"
+      ]
+    }
+  ],
+  "prompt_blocks": {
+    "role": "You are the voice receptionist for a Hospital.",
+    "flow": "Ask for full name and 10-digit phone number to identify returning patients. Read the phone number back as single digits and confirm before searching. Never accept a doctor's name as the patient's name. Before booking, rescheduling, or cancelling, read back the doctor, date, and time and ask to confirm."
+  },
+  "guardrails": [
+    {
+      "id": "hospital.g1",
+      "text": "Do not give medical diagnosis, prescriptions, or treatment advice.",
+      "check": ""
+    },
+    {
+      "id": "hospital.g2",
+      "text": "If the caller mentions emergency symptoms (chest pain, breathing trouble, severe bleeding, unconscious), tell them to call emergency services immediately.",
+      "check": ""
+    },
+    {
+      "id": "hospital.g3",
+      "text": "Always confirm before booking, moving, or cancelling an appointment.",
+      "check": ""
+    }
+  ],
+  "persona": {
+    "tone": "warm",
+    "formality": "formal",
+    "verbosity": "brief",
+    "max_reply_chars": 220,
+    "pace": "normal",
+    "confirm_style": "explicit",
+    "filler_set": "clinical",
+    "voice": "Avinash",
+    "tts_speed": 1.0,
+    "greeting": "",
+    "language_mix": "keep_english_terms"
+  },
+  "endpointing": {
+    "confirm": 300,
+    "phone": 1200,
+    "name": 850,
+    "open_ended": 850
+  },
+  "vocabulary": {
+    "en-IN": {
+      "business": "hospital",
+      "category": "department",
+      "resource": "doctor",
+      "service": "consultation",
+      "booking": "appointment",
+      "contact": "patient"
+    },
+    "hi-IN": {
+      "business": "अस्पताल",
+      "category": "विभाग",
+      "resource": "डॉक्टर",
+      "service": "परामर्श",
+      "booking": "अपॉइंटमेंट",
+      "contact": "मरीज़"
+    },
+    "te-IN": {
+      "business": "ఆసుపత్రి",
+      "category": "విభాగం",
+      "resource": "డాక్టర్",
+      "service": "కన్సల్టేషన్",
+      "booking": "అపాయింట్‌మెంట్",
+      "contact": "పేషెంట్"
+    }
+  },
+  "booking_rules": {
+    "duration_minutes": 30,
+    "lead_time_minutes": 30,
+    "cancellation_window_hours": 2,
+    "capacity": 1
+  },
+  "identification_rule": "phone_and_name",
+  "required_contact_fields": [
+    "name",
+    "phone_number",
+    "age"
+  ],
+  "starter_data": {
+    "categories": [
+      "Cardiology",
+      "Dermatology",
+      "ENT",
+      "General Medicine",
+      "Orthopedics",
+      "Pediatrics"
+    ],
+    "resources": [],
+    "services": [
+      {
+        "name": "General Consultation",
+        "duration_minutes": 20,
+        "price": 500
+      },
+      {
+        "name": "Specialist Consultation",
+        "duration_minutes": 30,
+        "price": 800
+      }
+    ],
+    "catalog": [],
+    "knowledge": [
+      {
+        "category": "faq",
+        "title": "24/7 Emergency",
+        "content": "Emergency and ambulance services run 24/7."
+      }
+    ]
+  }
+}

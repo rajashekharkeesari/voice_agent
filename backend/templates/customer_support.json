@@ -1,0 +1,88 @@
+{
+  "business_type": "customer_support",
+  "version": 1,
+  "display_name": "Customer Support",
+  "has_bookings": false,
+  "identification_rule": "none",
+  "required_contact_fields": [
+    "phone_number"
+  ],
+  "booking_rules": {
+    "duration_minutes": 0,
+    "lead_time_minutes": 0,
+    "cancellation_window_hours": 0,
+    "capacity": 0
+  },
+  "enabled_tools": [
+    "get_business_info",
+    "search_catalog",
+    "create_callback",
+    "escalate_to_human",
+    "check_open_now",
+    "send_whatsapp_message"
+  ],
+  "vocabulary": {
+    "en-IN": {
+      "business": "support desk",
+      "category": "topic",
+      "resource": "specialist",
+      "service": "assistance",
+      "booking": "ticket",
+      "contact": "customer"
+    },
+    "hi-IN": {
+      "business": "सपोर्ट डेस्क",
+      "category": "विषय",
+      "resource": "प्रतिनिधि",
+      "service": "सहायता",
+      "booking": "टिकट",
+      "contact": "ग्राहक"
+    },
+    "te-IN": {
+      "business": "సపోర్ట్ డెస్క్",
+      "category": "అంశం",
+      "resource": "ప్రతినిధి",
+      "service": "సహాయం",
+      "booking": "టికెట్",
+      "contact": "కస్టమర్"
+    }
+  },
+  "fillers": {
+    "en-IN": {
+      "lookup": "Checking our help center.",
+      "availability": "Looking that up for you.",
+      "book": "Creating a support ticket.",
+      "reschedule": "Updating your ticket.",
+      "cancel": "Closing your request."
+    },
+    "hi-IN": {
+      "lookup": "जानकारी देख रही हूँ।",
+      "availability": "आपके लिए चेक कर रही हूँ।",
+      "book": "टिकट बना रही हूँ।",
+      "reschedule": "अपडेट कर रही हूँ।",
+      "cancel": "अनुरोध बंद कर रही हूँ।"
+    },
+    "te-IN": {
+      "lookup": "సమాచారం చూస్తున్నాను.",
+      "availability": "మీ కోసం చూస్తున్నాను.",
+      "book": "టికెట్ సృష్టిస్తున్నాను.",
+      "reschedule": "అప్‌డేట్ చేస్తున్నాను.",
+      "cancel": "అభ్యర్థన మూసివేస్తున్నాను."
+    }
+  },
+  "flow_prompt": "Answer questions concisely using the knowledge base and search_catalog. If unresolved or requested by the caller, create a support ticket/callback with name, phone number, and issue summary, or escalate_to_human.",
+  "starter_categories": [
+    "Billing",
+    "Technical",
+    "Returns"
+  ],
+  "starter_resources": [],
+  "starter_services": [],
+  "starter_knowledge": [
+    {
+      "category": "policy",
+      "title": "Support Hours",
+      "content": "Live agents are available Monday to Saturday, 9 AM to 7 PM."
+    }
+  ]
+}

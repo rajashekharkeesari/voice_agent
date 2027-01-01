@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Text
+from sqlalchemy import Column, ForeignKey, Integer, String, Text
 
 from backend.db.connection import Base
 
@@ -9,6 +9,8 @@ class CallbackRequest(Base):
     __tablename__ = "callback_requests"
 
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    agent_id = Column(Integer, ForeignKey("agent_profiles.id"), nullable=True, index=True)
     name = Column(String, nullable=False, default="")
     phone_number = Column(String, nullable=False, default="")
     reason = Column(Text, default="")
