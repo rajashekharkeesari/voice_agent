@@ -698,6 +698,24 @@ async def _run_turn_inner(prompt: str, state, thread_id: str, tool_names, active
     messages = [SystemMessage(content=fixed)]
     if live:
         messages.append(HumanMessage(content=f"{CALL_DETAILS_NOTE}\n{live}"))
+    # Ensure the caller's latest utterance retrieves relevant tenant KB entries (address, brokerage, SLA, policies)
+    # even when the caller node did not pass last_input inside call_state.
+    if state.input and "Reference Knowledge" not in fixed and "Reference Knowledge" not in live:
+        try:
+            from backend.services.kb_retrieval import format_retrieved_knowledge
+            from backend.services.knowledge_service import list_knowledge_entries
+            from backend.services.tenant_context import current_call_context
+
+            _ctx = current_call_context.get()
+            _aid = (_ctx.agent_id if _ctx else None) or ((active or {}).get("id") if active else None)
+            _oid = (_ctx.owner_id if _ctx else None) or ((active or {}).get("owner_id") if active else None)
+            if _aid:
+                _entries = list_knowledge_entries(int(_aid))
+                _kb = format_retrieved_knowledge(_oid, int(_aid), state.input, entries=_entries)
+                if _kb:
+                    messages.append(HumanMessage(content=_kb))
+        except Exception:  # noqa: BLE001
+            pass
     from backend.services.phone_number import spoken_digits
 
     heard_digits = spoken_digits(state.input)

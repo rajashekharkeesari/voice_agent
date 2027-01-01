@@ -36,6 +36,17 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _format_inr(amount: float | int | None) -> str:
+    val = float(amount or 0)
+    if val >= 10_000_000:
+        return f"₹{val / 10_000_000:.2f}".rstrip("0").rstrip(".") + " crore"
+    if val >= 100_000:
+        return f"₹{val / 100_000:.2f}".rstrip("0").rstrip(".") + " lakh"
+    if val == int(val):
+        return f"₹{int(val):,}"
+    return f"₹{val:,.2f}"
+
+
 class GenericBusinessService:
     def __init__(self, db, *, owner_id: int, agent_id: int | None = None):
         self.db = db
@@ -146,7 +157,7 @@ class GenericBusinessService:
         return {
             "success": True,
             "services": [
-                {"id": s.id, "name": s.name, "duration_minutes": s.duration_minutes, "price": s.price}
+                {"id": s.id, "name": s.name, "duration_minutes": s.duration_minutes, "price": s.price, "currency": "INR", "price_display": _format_inr(s.price)}
                 for s in rows
             ],
         }
@@ -349,6 +360,8 @@ class GenericBusinessService:
                     "locality": r.locality,
                     "category": r.category,
                     "price": r.price,
+                    "currency": "INR",
+                    "price_display": _format_inr(r.price) if r.price else "",
                     "description": r.description,
                 }
                 for r in rows
