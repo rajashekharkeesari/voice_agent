@@ -134,7 +134,10 @@ def details_from_tool(tool_name: str, arguments: dict, result) -> dict:
         date = arguments.get("date")
         slots = data.get("slots") or []
         rid = arguments.get("resource_id")
-        times = ", ".join(f"{s['start_time'][:5]} = slot_id {s.get('id') or s.get('slot_id')}" for s in slots[:MAX_OFFERED])
+        times = ", ".join(
+            f"{str(s.get('start_time') or s.get('start') or '')[:5]} = slot_id {s.get('id') or s.get('slot_id')}"
+            for s in slots[:MAX_OFFERED]
+        )
         where = f"resource_id {rid} on {day_name(date)} ({date})"
         return {
             "doctor_id": rid,
