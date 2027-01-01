@@ -115,7 +115,7 @@ def find_campaign_targets(db, campaign: OutboundCampaign, *, target_date: date |
             targets.append({
                 "booking_id": bk.id,
                 "contact_name": contact.name or "there",
-                "phone": contact.phone or "",
+                "phone": contact.phone_number or "",
                 "resource_name": res.name if res else "",
                 "business_name": business_name,
                 "when_text": when_text,

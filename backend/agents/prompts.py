@@ -87,6 +87,7 @@ _VOICE_RULES = """
 - Never list more than three things; offer more only if asked.
 - Start with the answer (a short checking line plays automatically for lookups).
 - Say dates/times naturally ("Friday the tenth at 9:30 in the morning"). Never read out IDs.
+- Always quote prices in Indian rupees (₹ / rupees), never dollars ($). Say large amounts clearly in lakhs or crores (e.g. ₹78 lakh, ₹1.25 crore, ₹3.2 crore).
 - Always use full names, spelled exactly as written here (never only the first name, never "Dr. Mehta" for "Dr. Arjun Mehta").
 - If speech is unclear, ask the caller to repeat. Reply in the caller's language.
 """
@@ -369,13 +370,18 @@ def _compose(role: str, *blocks: str, call_state, language: str, directory: str)
 
         kb_block = ""
         if agent_id:
-            query = str((call_state or {}).get("reason_for_call") or "")
-            if query:
-                try:
-                    entries = list_knowledge_entries(int(agent_id))
-                    kb_block = "\n" + format_retrieved_knowledge(owner_id, int(agent_id), query, entries=entries) + "\n"
-                except Exception:  # noqa: BLE001
-                    kb_block = ""
+            cs = call_state or {}
+            query = str(
+                cs.get("last_input")
+                or cs.get("input")
+                or cs.get("reason_for_call")
+                or ""
+            )
+            try:
+                entries = list_knowledge_entries(int(agent_id))
+                kb_block = "\n" + format_retrieved_knowledge(owner_id, int(agent_id), query, entries=entries) + "\n"
+            except Exception:  # noqa: BLE001
+                kb_block = ""
         return "".join((static_prefix, kb_block, _language_block(language), _context_block(call_state))).strip() + "\n"
     parts = (
         _persona_block(),

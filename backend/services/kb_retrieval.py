@@ -14,6 +14,25 @@ import re
 from collections import Counter
 
 _WORD_RE = re.compile(r"[a-z0-9\u0900-\u097f\u0c00-\u0c7f]+")
+_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "located": ("location", "address", "directions"),
+    "where": ("location", "address", "directions"),
+    "address": ("location", "directions", "floor", "road", "tower"),
+    "location": ("address", "directions", "parking"),
+    "parking": ("park", "valet", "basement"),
+    "hours": ("open", "opening", "timing", "timings", "closed"),
+    "timing": ("open", "opening", "hours"),
+    "timings": ("open", "opening", "hours"),
+    "brokerage": ("commission", "fee", "policy", "visit"),
+    "commission": ("brokerage", "fee", "policy"),
+    "sla": ("priority", "resolved", "resolution", "hours", "outage"),
+    "quickly": ("priority", "resolved", "hours", "outage", "immediately"),
+    "fast": ("priority", "resolved", "hours", "immediately"),
+    "refund": ("return", "policy", "days", "unused"),
+    "return": ("refund", "policy"),
+    "cancel": ("cancellation", "reschedule", "policy", "fee"),
+    "cancellation": ("cancel", "reschedule", "policy", "fee"),
+}
 _STOP_WORDS = frozenset({
     "a", "an", "the", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of",
     "and", "or", "my", "your", "our", "do", "does", "can", "you", "me", "i", "we",
@@ -83,7 +102,12 @@ def retrieve_top_entries(
         return []
     q_tokens = _tokenize(query)
     if not q_tokens:
-        return []
+        return docs[:k]
+
+    expanded: list[str] = list(q_tokens)
+    for tok in q_tokens:
+        expanded.extend(_SYNONYMS.get(tok, ()))
+    q_tokens = expanded
 
     n_docs = len(docs)
     avgdl = idx["avgdl"] or 1.0
