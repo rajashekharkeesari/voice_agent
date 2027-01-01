@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 import { useAppShell } from "@/components/AppShell";
 import ChannelNumbersPanel from "@/components/ChannelNumbersPanel";
+import OutboundCampaignsPanel from "@/components/OutboundCampaignsPanel";
 
 const PROVIDERS = ["LiveKit SIP", "Twilio", "Exotel", "Custom"];
 
@@ -66,6 +67,7 @@ export default function TelephonyPage() {
   const [transferRoom, setTransferRoom] = useState("");
   const [transferIdentity, setTransferIdentity] = useState("");
   const [transferTarget, setTransferTarget] = useState("");
+  const [showAdvancedTransfer, setShowAdvancedTransfer] = useState(false);
   const [transferring, setTransferring] = useState(false);
   const [transferMsg, setTransferMsg] = useState("");
 
@@ -498,54 +500,71 @@ export default function TelephonyPage() {
       <form onSubmit={handleTransfer} className="sheet space-y-4 p-5">
         <div className="border-b border-[#DCE3E8] pb-3">
           <h2 className="text-base font-semibold text-[#18222B]">
-            Human handoff (warm transfer)
+            Human handoff
           </h2>
           <p className="mt-0.5 text-xs text-[#566573]">
-            Transfer an active call straight to a human staff member. If no SIP room is provided, a priority callback is added to the Dashboard.
+            Send a live call to your staff&apos;s phone number. If no call is active, a priority callback is saved on your Dashboard.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
             <label className="mb-1 block text-xs font-medium text-[#18222B]">
-              Front-desk number (E.164)
+              Staff phone number
             </label>
             <input
               className="input-field font-mono text-xs"
-              placeholder="+919392523393"
+              placeholder="+91 98765 43210"
               value={transferTarget}
               onChange={(e) => setTransferTarget(e.target.value)}
+              required
             />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#18222B]">
-              Room name (optional for SIP)
-            </label>
-            <input
-              className="input-field font-mono text-xs"
-              placeholder="pipecat-..."
-              value={transferRoom}
-              onChange={(e) => setTransferRoom(e.target.value)}
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#18222B]">
-              Participant identity (optional)
-            </label>
-            <input
-              className="input-field font-mono text-xs"
-              placeholder="sip_9876543210"
-              value={transferIdentity}
-              onChange={(e) => setTransferIdentity(e.target.value)}
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="text-xs text-[#0F6E6E]">{transferMsg}</span>
-          <button type="submit" disabled={transferring} className="btn-primary text-xs">
-            {transferring ? "Transferring…" : "Hand off to human"}
+          <button type="submit" disabled={transferring} className="btn-primary shrink-0 text-xs">
+            {transferring ? "Transferring…" : "Transfer to staff"}
           </button>
         </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAdvancedTransfer((v) => !v)}
+            className="text-xs font-medium text-[#566573] hover:text-[#0F6E6E]"
+          >
+            {showAdvancedTransfer ? "▾ Hide advanced (LiveKit SIP)" : "▸ Advanced (LiveKit SIP only)"}
+          </button>
+          {showAdvancedTransfer && (
+            <div className="mt-3 grid grid-cols-1 gap-3 rounded border border-[#DCE3E8] bg-[#F8FAFB] p-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                  LiveKit room name
+                </label>
+                <input
+                  className="input-field font-mono text-xs"
+                  placeholder="pipecat-..."
+                  value={transferRoom}
+                  onChange={(e) => setTransferRoom(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#18222B]">
+                  Caller identity
+                </label>
+                <input
+                  className="input-field font-mono text-xs"
+                  placeholder="sip_9876543210"
+                  value={transferIdentity}
+                  onChange={(e) => setTransferIdentity(e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {transferMsg && <p className="text-xs text-[#0F6E6E]">{transferMsg}</p>}
       </form>
+
+      <OutboundCampaignsPanel agent={activeAgent} />
 
       <section className="rounded-lg border border-[#DCE3E8] bg-white p-5">
         <h2 className="mb-1 text-sm font-semibold text-[#18222B]">Number-to-Agent Routing</h2>

@@ -28,6 +28,7 @@ from backend.models.business import (
 )
 from backend.models.channel_number import ChannelNumber
 from backend.models.custom_tool import CustomTool
+from backend.models.outbound_campaign import CampaignRunLog, OutboundCampaign
 from backend.models.call_state import CallState
 from backend.models.callback_request import CallbackRequest
 from backend.models.voice_session import SessionTurn, VoiceSession
@@ -60,6 +61,8 @@ __all__ = [
     "CatalogItem",
     "ChannelNumber",
     "CustomTool",
+    "OutboundCampaign",
+    "CampaignRunLog",
     "CallState",
     "CallbackRequest",
     "VoiceSession",

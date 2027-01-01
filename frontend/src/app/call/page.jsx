@@ -34,11 +34,53 @@ const EMPTY_COST = {
   stt: { seconds_sent: 0, seconds_heard: 0, rupees: 0 },
 };
 
-const STARTER_PROMPTS = [
-  "I'm Raj Kumar, my number is 9876543210",
-  "Book a cardiology appointment tomorrow",
-  "What slots are available today?",
-];
+const DOMAIN_STARTER_PROMPTS = {
+  hospital: [
+    "I'm Raj Kumar, my number is 9876543210",
+    "Book a cardiology appointment tomorrow",
+    "What slots are available today?",
+  ],
+  clinic: [
+    "I'm Raj Kumar, my number is 9876543210",
+    "Book a general consultation tomorrow",
+    "What are your clinic hours and consultation fees?",
+  ],
+  dental: [
+    "I'm Raj Kumar, my number is 9876543210",
+    "Book a dental checkup tomorrow",
+    "Which dentists are available this week?",
+  ],
+  diagnostic_lab: [
+    "I want to book a Full Body Health Checkup",
+    "How much is a CBC blood test?",
+    "Is fasting required before the test?",
+  ],
+  salon: [
+    "Book a haircut with Riya tomorrow",
+    "What services and prices do you offer?",
+    "What slots are free this weekend?",
+  ],
+  real_estate: [
+    "Show me 3 BHK apartments in Gachibowli",
+    "I'd like to schedule a site visit tomorrow",
+    "What properties are available under 1 crore?",
+  ],
+  customer_support: [
+    "What is your refund policy?",
+    "I need help tracking my order",
+    "Can I speak to a support specialist?",
+  ],
+  service_desk: [
+    "I need to raise an IT support request",
+    "What are your support hours?",
+    "Escalate this issue to a technician",
+  ],
+  generic: [
+    "What services do you offer?",
+    "What are your opening hours?",
+    "I'd like to make a booking",
+  ],
+};
 
 const normalize = (s) => s.replace(/\s+/g, " ").trim();
 
@@ -446,7 +488,7 @@ export default function TestCallPage() {
                 <Sparkles className="h-3 w-3 text-[#0F6E6E]" />
                 Try saying
               </span>
-              {STARTER_PROMPTS.map((prompt) => (
+              {(DOMAIN_STARTER_PROMPTS[(activeAgent?.domain_pack || activeAgent?.business_type || "generic").toLowerCase()] || DOMAIN_STARTER_PROMPTS.generic).map((prompt) => (
                 <span
                   key={prompt}
                   className="rounded-full border border-[#DCE3E8] bg-[#F6F8F9] px-3 py-1.5 text-xs text-[#18222B]"

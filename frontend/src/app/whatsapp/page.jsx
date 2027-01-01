@@ -8,14 +8,27 @@ import ChannelNumbersPanel from "@/components/ChannelNumbersPanel";
 
 const TOOL_NAME = "send_whatsapp_appointment_update";
 
-const DEFAULT_TEMPLATES = {
-  scheduled:
-    "Hi {{patient_name}}, your appointment with {{doctor_name}} at {{hospital_name}} is confirmed for {{appointment_date}}.",
-  rescheduled:
-    "Hi {{patient_name}}, your appointment with {{doctor_name}} at {{hospital_name}} has been rescheduled to {{appointment_date}}.",
-  cancelled:
-    "Hi {{patient_name}}, your appointment with {{doctor_name}} at {{hospital_name}} on {{appointment_date}} has been cancelled.",
+const DOMAIN_WA_LABELS = {
+  hospital: { contact: "patient", resource: "doctor", booking: "appointment", sampleResource: "Dr. Arjun Mehta" },
+  clinic: { contact: "patient", resource: "doctor", booking: "appointment", sampleResource: "Dr. Rahul Verma" },
+  dental: { contact: "patient", resource: "dentist", booking: "appointment", sampleResource: "Dr. Meera Iyer" },
+  diagnostic_lab: { contact: "patient", resource: "collection bay", booking: "lab test", sampleResource: "Sample Collection Bay 1" },
+  salon: { contact: "client", resource: "stylist", booking: "booking", sampleResource: "Riya" },
+  real_estate: { contact: "buyer", resource: "agent", booking: "site visit", sampleResource: "Karan Malhotra" },
+  customer_support: { contact: "customer", resource: "specialist", booking: "ticket", sampleResource: "Support Team" },
+  service_desk: { contact: "requester", resource: "technician", booking: "request", sampleResource: "Tech Support L1" },
+  generic: { contact: "customer", resource: "specialist", booking: "booking", sampleResource: "Assigned Specialist" },
 };
+
+function defaultTemplatesFor(bookingLabel = "booking") {
+  return {
+    scheduled: `Hi {{patient_name}}, your ${bookingLabel} with {{doctor_name}} at {{hospital_name}} is confirmed for {{appointment_date}}.`,
+    rescheduled: `Hi {{patient_name}}, your ${bookingLabel} with {{doctor_name}} at {{hospital_name}} has been rescheduled to {{appointment_date}}.`,
+    cancelled: `Hi {{patient_name}}, your ${bookingLabel} with {{doctor_name}} at {{hospital_name}} on {{appointment_date}} has been cancelled.`,
+  };
+}
+
+const DEFAULT_TEMPLATES = defaultTemplatesFor("booking");
 
 const VARIABLES = [
   "{{patient_name}}",
@@ -123,13 +136,19 @@ export default function WhatsAppPage() {
       }
 
       if (current) {
+        const curPack = (current.domain_pack || current.business_type || "generic").toLowerCase();
+        const curLabels = DOMAIN_WA_LABELS[curPack] || DOMAIN_WA_LABELS.generic;
+        const domainDefaults = defaultTemplatesFor(curLabels.booking);
+        setTestDoctor(curLabels.sampleResource);
         const saved = localStorage.getItem(storageKey(current.id));
         if (saved) {
           try {
-            setTemplates({ ...DEFAULT_TEMPLATES, ...JSON.parse(saved) });
+            setTemplates({ ...domainDefaults, ...JSON.parse(saved) });
           } catch {
-            setTemplates(DEFAULT_TEMPLATES);
+            setTemplates(domainDefaults);
           }
+        } else {
+          setTemplates(domainDefaults);
         }
         const tools = await apiFetch(`/api/agents/${current.id}/tools`);
         const waTool = tools.find((t) => t.name === TOOL_NAME) || null;
@@ -285,6 +304,15 @@ export default function WhatsAppPage() {
     appointment_date: testDate,
   });
 
+  const pack = (agent?.domain_pack || agent?.business_type || "generic").toLowerCase();
+  const waLabels = DOMAIN_WA_LABELS[pack] || DOMAIN_WA_LABELS.generic;
+  const variableChips = [
+    { token: "{{patient_name}}", label: `${waLabels.contact} name` },
+    { token: "{{doctor_name}}", label: `${waLabels.resource} name` },
+    { token: "{{hospital_name}}", label: "business name" },
+    { token: "{{appointment_date}}", label: "date & time" },
+  ];
+
   const isConnected = waEnabled && configured;
 
   return (
@@ -296,7 +324,7 @@ export default function WhatsAppPage() {
             WhatsApp
           </h1>
           <p className="mt-1 max-w-[65ch] text-sm text-[#566573]">
-            Connect your clinic&apos;s WhatsApp Business account and edit the messages your receptionist sends after bookings.
+            Connect your business&apos;s WhatsApp account and edit the messages {agent?.agent_name || "your agent"} sends after {waLabels.booking}s.
           </p>
         </div>
 
@@ -324,7 +352,7 @@ export default function WhatsAppPage() {
       >
         <span>
           {isConnected
-            ? `Connected to ${agent?.business_name || "your clinic"} WhatsApp${toolEnabled ? ` · Attached to ${agent?.agent_name}` : ""}`
+            ? `Connected to ${agent?.business_name || "your business"} WhatsApp${toolEnabled ? ` · Attached to ${agent?.agent_name}` : ""}`
             : "WhatsApp not connected — complete setup below to enable sending."}
         </span>
         <span className="rounded border border-current/25 px-2 py-0.5 text-xs font-medium">
@@ -562,7 +590,7 @@ export default function WhatsAppPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium capitalize text-[#18222B]">
-              {activeTab} appointment message
+              {activeTab} {waLabels.booking} message
             </label>
             <textarea
               rows={3}
@@ -576,22 +604,22 @@ export default function WhatsAppPage() {
 
           <div className="space-y-2">
             <p className="text-xs text-[#566573]">
-              Auto-filled by the AI during calls — click a tag to insert it, no need to type real names.
+              Auto-filled by {agent?.agent_name || "the AI"} during calls — click a tag to insert it.
             </p>
             <div className="flex flex-wrap gap-1.5">
-              {VARIABLES.map((v) => (
+              {variableChips.map(({ token, label }) => (
                 <button
-                  key={v}
+                  key={token}
                   type="button"
                   onClick={() =>
                     setTemplates((prev) => ({
                       ...prev,
-                      [activeTab]: `${prev[activeTab]}${prev[activeTab].endsWith(" ") ? "" : " "}${v}`,
+                      [activeTab]: `${prev[activeTab]}${prev[activeTab].endsWith(" ") ? "" : " "}${token}`,
                     }))
                   }
-                  className="rounded border border-[#DCE3E8] bg-[#F6F8F9] px-2 py-0.5 font-mono text-xs text-[#0F6E6E] hover:border-[#0F6E6E]"
+                  className="rounded border border-[#DCE3E8] bg-[#F6F8F9] px-2 py-0.5 text-xs capitalize text-[#0F6E6E] hover:border-[#0F6E6E]"
                 >
-                  {v}
+                  + {label}
                 </button>
               ))}
             </div>
@@ -621,7 +649,7 @@ export default function WhatsAppPage() {
               Send test message
             </h2>
             <p className="mt-0.5 text-xs text-[#566573]">
-              Uses sample data for the test. During live calls, the AI fills patient name, doctor name, hospital, and date automatically.
+              Uses sample data for the test. During live calls, {agent?.agent_name || "the AI"} fills {waLabels.contact} name, {waLabels.resource}, business name, and date automatically.
             </p>
           </div>
 
@@ -654,11 +682,11 @@ export default function WhatsAppPage() {
             {showSample && (
               <div className="mt-3 space-y-2.5 rounded border border-[#DCE3E8] bg-[#F6F8F9] p-3">
                 <div>
-                  <label className="mb-1 block text-xs text-[#566573]">Sample patient name</label>
+                  <label className="mb-1 block text-xs capitalize text-[#566573]">Sample {waLabels.contact} name</label>
                   <input className="input-field py-1.5 text-xs" value={testPatient} onChange={(e) => setTestPatient(e.target.value)} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs text-[#566573]">Sample doctor name</label>
+                  <label className="mb-1 block text-xs capitalize text-[#566573]">Sample {waLabels.resource} name</label>
                   <input className="input-field py-1.5 text-xs" value={testDoctor} onChange={(e) => setTestDoctor(e.target.value)} />
                 </div>
                 <div>

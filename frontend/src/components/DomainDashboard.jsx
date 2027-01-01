@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CalendarOff, PhoneCall, Plus, Settings2, Trash2, X } from "lucide-react";
+import { CalendarOff, Pencil, PhoneCall, Plus, Settings2, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 
@@ -23,6 +23,7 @@ export default function DomainDashboard({ agent }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [panel, setPanel] = useState(null); // null | "resource" | "service" | "catalog" | "slot" | "leave" | "kb"
+  const [editingId, setEditingId] = useState(null);
 
   // Inline forms
   const [resName, setResName] = useState("");
@@ -72,16 +73,48 @@ export default function DomainDashboard({ agent }) {
     load();
   }, [load]);
 
+  const closePanel = () => {
+    setPanel(null);
+    setEditingId(null);
+    setResName("");
+    setSvcName(""); setSvcDur("30"); setSvcPrice("");
+    setCatTitle(""); setCatLocality(""); setCatCategory(""); setCatPrice(""); setCatDesc("");
+  };
+
+  const startEditResource = (r) => {
+    setEditingId(r.id);
+    setResName(r.name || "");
+    setPanel("resource");
+  };
+
+  const startEditService = (s) => {
+    setEditingId(s.id);
+    setSvcName(s.name || "");
+    setSvcDur(String(s.duration_minutes ?? 30));
+    setSvcPrice(String(s.price ?? ""));
+    setPanel("service");
+  };
+
+  const startEditCatalog = (item) => {
+    setEditingId(item.id);
+    setCatTitle(item.title || "");
+    setCatLocality(item.locality || "");
+    setCatCategory(item.category || "");
+    setCatPrice(String(item.price ?? ""));
+    setCatDesc(item.description || "");
+    setPanel("catalog");
+  };
+
   const addResource = async (e) => {
     e.preventDefault();
     try {
-      await apiFetch(`/api/agents/${agent.id}/resources`, {
-        method: "POST",
+      const url = editingId ? `/api/agents/${agent.id}/resources/${editingId}` : `/api/agents/${agent.id}/resources`;
+      await apiFetch(url, {
+        method: editingId ? "PUT" : "POST",
         body: JSON.stringify({ name: resName, resource_type: pack === "real_estate" ? "listing" : "staff" }),
       });
-      setResName("");
-      setPanel(null);
-      toast(`${labels.resOne} added.`, "success");
+      closePanel();
+      toast(`${labels.resOne} ${editingId ? "updated" : "added"}.`, "success");
       await load();
     } catch (err) {
       toast(`Failed: ${err.message}`, "error");
@@ -91,17 +124,17 @@ export default function DomainDashboard({ agent }) {
   const addService = async (e) => {
     e.preventDefault();
     try {
-      await apiFetch(`/api/agents/${agent.id}/services`, {
-        method: "POST",
+      const url = editingId ? `/api/agents/${agent.id}/services/${editingId}` : `/api/agents/${agent.id}/services`;
+      await apiFetch(url, {
+        method: editingId ? "PUT" : "POST",
         body: JSON.stringify({
           name: svcName,
           duration_minutes: Number(svcDur) || 30,
           price: Number(svcPrice) || 0,
         }),
       });
-      setSvcName(""); setSvcDur("30"); setSvcPrice("");
-      setPanel(null);
-      toast(`${labels.service} item added.`, "success");
+      closePanel();
+      toast(`Service ${editingId ? "updated" : "added"}.`, "success");
       await load();
     } catch (err) {
       toast(`Failed: ${err.message}`, "error");
@@ -111,8 +144,9 @@ export default function DomainDashboard({ agent }) {
   const addCatalog = async (e) => {
     e.preventDefault();
     try {
-      await apiFetch(`/api/agents/${agent.id}/catalog`, {
-        method: "POST",
+      const url = editingId ? `/api/agents/${agent.id}/catalog/${editingId}` : `/api/agents/${agent.id}/catalog`;
+      await apiFetch(url, {
+        method: editingId ? "PUT" : "POST",
         body: JSON.stringify({
           title: catTitle,
           locality: catLocality,
@@ -121,9 +155,8 @@ export default function DomainDashboard({ agent }) {
           description: catDesc,
         }),
       });
-      setCatTitle(""); setCatLocality(""); setCatCategory(""); setCatPrice(""); setCatDesc("");
-      setPanel(null);
-      toast(`${labels.catOne} added.`, "success");
+      closePanel();
+      toast(`${labels.catOne} ${editingId ? "updated" : "added"}.`, "success");
       await load();
     } catch (err) {
       toast(`Failed: ${err.message}`, "error");
@@ -247,14 +280,14 @@ export default function DomainDashboard({ agent }) {
         <div className="rounded-lg border border-[#B8DADA] bg-[#F7FAFA] p-4">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold text-[#18222B]">
-              {panel === "resource" && `Add new ${labels.resOne}`}
-              {panel === "service" && `Add new service`}
-              {panel === "catalog" && `Add new ${labels.catOne}`}
+              {panel === "resource" && `${editingId ? "Edit" : "Add new"} ${labels.resOne}`}
+              {panel === "service" && `${editingId ? "Edit" : "Add new"} service`}
+              {panel === "catalog" && `${editingId ? "Edit" : "Add new"} ${labels.catOne}`}
               {panel === "slot" && "Add available slot"}
               {panel === "leave" && `Mark ${labels.resOne} leave`}
               {panel === "kb" && "Add knowledge base entry"}
             </span>
-            <button type="button" onClick={() => setPanel(null)} className="text-[#566573] hover:text-[#18222B]">
+            <button type="button" onClick={closePanel} className="text-[#566573] hover:text-[#18222B]">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -359,7 +392,8 @@ export default function DomainDashboard({ agent }) {
                     </div>
                     <div className="flex items-center gap-2">
                       {item.price > 0 && <span className="font-semibold text-[#0F6E6E]">₹{Number(item.price).toLocaleString("en-IN")}</span>}
-                      <button type="button" onClick={() => delItem("catalog", item.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => startEditCatalog(item)} title={`Edit ${labels.catOne}`} className="text-[#566573] hover:text-[#0F6E6E]"><Pencil className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => delItem("catalog", item.id)} title={`Delete ${labels.catOne}`} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
                   </div>
                 ))}
@@ -372,7 +406,8 @@ export default function DomainDashboard({ agent }) {
                   <span className="font-medium text-[#18222B]">{r.name}</span>
                   <div className="flex items-center gap-2">
                     <span className="text-[#0F6E6E]">{r.available_slots} free slots</span>
-                    <button type="button" onClick={() => delItem("resources", r.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => startEditResource(r)} title={`Edit ${labels.resOne}`} className="text-[#566573] hover:text-[#0F6E6E]"><Pencil className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => delItem("resources", r.id)} title={`Delete ${labels.resOne}`} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
               ))}
@@ -401,7 +436,8 @@ export default function DomainDashboard({ agent }) {
                   <span className="font-medium text-[#18222B]">{s.name} <span className="text-[#566573]">· {s.duration_minutes}m</span></span>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-[#0F6E6E]">₹{Number(s.price).toLocaleString("en-IN")}</span>
-                    <button type="button" onClick={() => delItem("services", s.id)} className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => startEditService(s)} title="Edit service" className="text-[#566573] hover:text-[#0F6E6E]"><Pencil className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => delItem("services", s.id)} title="Delete service" className="text-[#566573] hover:text-[#A82A2A]"><Trash2 className="h-3.5 w-3.5" /></button>
                   </div>
                 </div>
               ))}
