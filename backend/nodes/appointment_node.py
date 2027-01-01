@@ -2,6 +2,7 @@
 
 from loguru import logger
 
+from backend.states.call_state import normalize_state_keys
 from backend.agents.prompts import APPOINTMENT_TOOLS, build_appointment_prompt
 from backend.nodes.agent_runner import (
     add_turn,
@@ -32,5 +33,5 @@ async def appointment_node(state, config):
             "output": reply,
             "messages_list": add_turn(state, state.input, reply),
             "handled": True,  # tells the graph this turn is finished
-            **learned,
+            **normalize_state_keys(learned),
         }

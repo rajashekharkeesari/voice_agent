@@ -30,12 +30,12 @@ from backend.nodes.conditional_node import supervisor_to_appointment_condition
 from backend.nodes.supervisor_node import supervisor_node
 from backend.pipecat.language_tracker import reply_language
 from backend.pipecat.session_cost import current_session, current_turn
-from backend.states.hospital_state import HospitalState
+from backend.states.call_state import CallState
 
 DEFAULT_THREAD_ID = "default"
 DEFAULT_LANGUAGE = "en-IN"
 
-graph = StateGraph(HospitalState)
+graph = StateGraph(CallState)
 graph.add_node("supervisor", supervisor_node)
 graph.add_node("appointment", appointment_node)
 graph.add_edge(START, "supervisor")

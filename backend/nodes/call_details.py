@@ -45,9 +45,28 @@ def collecting():
         _turn_details.reset(token)
 
 
+_NEUTRAL_TO_LEGACY = {
+    "contact_id": "patient_id",
+    "contact_name": "patient_name",
+    "contact_phone_number": "patient_phone_number",
+    "existing_contact": "existing_patient",
+    "resource_id": "doctor_id",
+    "resource_name": "doctor_name",
+    "booking_id": "appointment_id",
+    "upcoming_bookings": "upcoming_appointments",
+}
+
+
 def _known(details: dict) -> dict:
-    """Only the fields of the record that have a value."""
-    return {name: value for name, value in details.items() if name in CALL_STATE_FIELDS and value not in (None, "")}
+    """Only the fields of the record that have a value (accepts both neutral & legacy keys)."""
+    out: dict = {}
+    for name, value in details.items():
+        if value in (None, ""):
+            continue
+        col = _NEUTRAL_TO_LEGACY.get(name, name)
+        if col in CALL_STATE_FIELDS:
+            out[col] = value
+    return out
 
 
 def record(details: dict) -> dict:

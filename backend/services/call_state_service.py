@@ -67,9 +67,20 @@ class CallStateService:
                 current = {}
             current.update({k: v for k, v in incoming_slots.items() if v not in (None, "")})
             row.slots_json = json.dumps(current)
+        _neutral_to_col = {
+            "contact_id": "patient_id",
+            "contact_name": "patient_name",
+            "contact_phone_number": "patient_phone_number",
+            "existing_contact": "existing_patient",
+            "resource_id": "doctor_id",
+            "resource_name": "doctor_name",
+            "booking_id": "appointment_id",
+            "upcoming_bookings": "upcoming_appointments",
+        }
         for name, value in fields.items():
-            if name in CALL_STATE_FIELDS and value not in (None, ""):
-                setattr(row, name, value)
+            col = _neutral_to_col.get(name, name)
+            if col in CALL_STATE_FIELDS and value not in (None, ""):
+                setattr(row, col, value)
         row.last_updated = datetime.now(timezone.utc).isoformat()
         self.session.commit()
         self.session.refresh(row)

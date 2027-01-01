@@ -11,6 +11,7 @@ call_details.collecting) so the next turn finds them there.
 
 from loguru import logger
 
+from backend.states.call_state import normalize_state_keys
 from backend.agents.prompts import SUPERVISOR_TOOLS, build_supervisor_prompt
 from backend.nodes.agent_runner import (
     add_turn,
@@ -34,7 +35,7 @@ async def supervisor_node(state, config):
     with collecting() as learned:
         route = await choose_route(thread_id, state)
         if route == "appointment":
-            return {"route": route, **learned}
+            return {"route": route, **normalize_state_keys(learned)}
 
         directory = await load_directory()
         # What the state says, plus what this turn has learned already.
@@ -50,5 +51,5 @@ async def supervisor_node(state, config):
             "route": route,
             "output": reply,
             "messages_list": add_turn(state, state.input, reply),
-            **learned,
+            **normalize_state_keys(learned),
         }

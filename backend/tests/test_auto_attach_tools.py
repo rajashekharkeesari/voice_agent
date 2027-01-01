@@ -162,9 +162,8 @@ def test_common_cross_vertical_tools_work_and_auto_attach():
 
 def test_generic_tools_auto_save_into_shared_call_state_and_extra():
     from backend.nodes import auto_save, call_details
-    from backend.states.hospital_state import CallState, HospitalState
+    from backend.states.call_state import CallState
 
-    assert CallState is HospitalState
     st = CallState()
     assert st.extra == {}
 

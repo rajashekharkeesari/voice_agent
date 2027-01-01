@@ -18,7 +18,7 @@ from backend.nodes.call_details import collecting, from_state, record
 from backend.nodes.conditional_node import route_for
 from backend.nodes.turn_state import ends_flow, reason_from
 from backend.services.call_state_service import CALL_STATE_FIELDS, CallStateService
-from backend.states.hospital_state import HospitalState
+from backend.states.call_state import CallState as CallStateSchema
 
 
 @pytest.fixture()
@@ -44,21 +44,37 @@ def saved_copy(call_db, thread_id) -> dict:
 # The fields are in HospitalState
 # ---------------------------------------------------------------------------
 def test_hospital_state_has_every_field_of_the_call_record():
-    missing = [name for name in CALL_STATE_FIELDS if name not in HospitalState.model_fields]
-    assert not missing, f"fields of the call record that HospitalState lacks: {missing}"
-    for name in ("patient_name", "reason_for_call", "booking_status", "doctor_name", "preferred_date",
-                 "call_type", "stage", "language", "appointment_id", "offered"):
-        assert name in HospitalState.model_fields
+    legacy_to_neutral = {
+        "patient_id": "contact_id",
+        "patient_name": "contact_name",
+        "patient_phone_number": "contact_phone_number",
+        "existing_patient": "existing_contact",
+        "doctor_id": "resource_id",
+        "doctor_name": "resource_name",
+        "appointment_id": "booking_id",
+        "upcoming_appointments": "upcoming_bookings",
+    }
+    missing = [
+        name for name in CALL_STATE_FIELDS
+        if legacy_to_neutral.get(name, name) not in CallStateSchema.model_fields
+    ]
+    assert not missing, f"fields of the call record that CallState lacks: {missing}"
+    for name in (
+        "contact_id", "contact_name", "reason_for_call", "booking_status",
+        "resource_name", "preferred_date", "call_type", "stage", "language",
+        "booking_id", "offered", "slots",
+    ):
+        assert name in CallStateSchema.model_fields
 
 
 def test_a_new_call_starts_with_an_empty_record():
-    state = HospitalState()
+    state = CallStateSchema()
     assert state.patient_id is None and state.patient_name == "" and state.booking_status == ""
     assert state.language == "en-IN" and state.call_type == "" and state.stage == ""
 
 
 def test_the_prompt_gets_the_record_from_the_state():
-    state = HospitalState(patient_name="Raj Kumar", patient_id=7, call_type="book", booking_status="booked: Dr. Nair")
+    state = CallStateSchema(patient_name="Raj Kumar", patient_id=7, call_type="book", booking_status="booked: Dr. Nair")
     record_for_prompt = from_state(state)
     assert record_for_prompt["patient_name"] == "Raj Kumar" and record_for_prompt["patient_id"] == 7
     assert set(record_for_prompt) == set(CALL_STATE_FIELDS)
@@ -253,7 +269,7 @@ def test_the_record_travels_between_turns_in_the_graph_state(monkeypatch, call_d
     assert seen[0]["patient_id"] is None  # first turn: nothing known yet
     assert seen[1]["patient_id"] == 5 and seen[1]["patient_name"] == "Raj Kumar"  # second turn: from the state
     assert "- patient name: Raj Kumar" in seen[1]["prompt"]  # and the model is shown it
-    assert values["patient_phone_number"] == "9876543210" and values["existing_patient"] == "yes"
+    assert values["contact_phone_number"] == "9876543210" and values["existing_contact"] == "yes"
     # Nothing was written to the database during the call (identifying is not a booking)...
     assert not has_a_row(call_db, thread_id)
     # ...the record is written once, when the call ends.
