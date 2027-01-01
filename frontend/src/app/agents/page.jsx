@@ -19,18 +19,6 @@ const PersonaPanel = dynamic(() => import("@/components/PersonaPanel"), {
     <p className="py-8 text-center text-xs text-[#566573]">Loading persona…</p>
   ),
 });
-const BusinessDataPanel = dynamic(() => import("@/components/BusinessDataPanel"), {
-  ssr: false,
-  loading: () => (
-    <p className="py-8 text-center text-xs text-[#566573]">Loading business data…</p>
-  ),
-});
-const ChannelNumbersPanel = dynamic(() => import("@/components/ChannelNumbersPanel"), {
-  ssr: false,
-  loading: () => (
-    <p className="py-8 text-center text-xs text-[#566573]">Loading channels…</p>
-  ),
-});
 
 const BUSINESS_TYPES = [
   "hospital",
@@ -593,28 +581,6 @@ export default function AgentsPage() {
                 >
                   Persona
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setRightTab("data")}
-                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
-                    rightTab === "data"
-                      ? "border-[#0F6E6E] text-[#0F6E6E]"
-                      : "border-transparent text-[#566573] hover:text-[#18222B]"
-                  }`}
-                >
-                  Data
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRightTab("channels")}
-                  className={`shrink-0 whitespace-nowrap border-b-2 pb-2.5 text-sm font-medium transition-colors ${
-                    rightTab === "channels"
-                      ? "border-[#0F6E6E] text-[#0F6E6E]"
-                      : "border-transparent text-[#566573] hover:text-[#18222B]"
-                  }`}
-                >
-                  Channels
-                </button>
               </div>
               <span className="truncate pb-2 text-xs text-[#566573] sm:shrink-0">
                 {selectedAgent
@@ -628,10 +594,6 @@ export default function AgentsPage() {
             <CustomToolsPanel agent={selectedAgent} />
           ) : rightTab === "persona" ? (
             <PersonaPanel agent={selectedAgent} onSaved={loadAgents} />
-          ) : rightTab === "data" ? (
-            <BusinessDataPanel agent={selectedAgent} />
-          ) : rightTab === "channels" ? (
-            <ChannelNumbersPanel agent={selectedAgent} />
           ) : (
             <div className="space-y-4">
               {selectedAgent && (

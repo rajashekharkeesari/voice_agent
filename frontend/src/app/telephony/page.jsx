@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Check, Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
+import { useAppShell } from "@/components/AppShell";
+import ChannelNumbersPanel from "@/components/ChannelNumbersPanel";
 
 const PROVIDERS = ["LiveKit SIP", "Twilio", "Exotel", "Custom"];
 
@@ -29,6 +31,7 @@ function CopyButton({ value, label = "Copy" }) {
 
 export default function TelephonyPage() {
   const { toast } = useToast();
+  const { activeAgent } = useAppShell();
   const [loading, setLoading] = useState(true);
   const [sysStatus, setSysStatus] = useState(null);
 
@@ -543,6 +546,14 @@ export default function TelephonyPage() {
           </button>
         </div>
       </form>
+
+      <section className="rounded-lg border border-[#DCE3E8] bg-white p-5">
+        <h2 className="mb-1 text-sm font-semibold text-[#18222B]">Number-to-Agent Routing</h2>
+        <p className="mb-4 text-xs text-[#566573]">
+          Map inbound Phone, SIP, or WhatsApp numbers to the active agent so calls route to the right business.
+        </p>
+        <ChannelNumbersPanel agent={activeAgent} />
+      </section>
     </div>
   );
 }

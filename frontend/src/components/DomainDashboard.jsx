@@ -22,10 +22,13 @@ export default function DomainDashboard({ agent }) {
   const { toast } = useToast();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [panel, setPanel] = useState(null); // null | "resource" | "catalog" | "slot" | "leave" | "kb"
+  const [panel, setPanel] = useState(null); // null | "resource" | "service" | "catalog" | "slot" | "leave" | "kb"
 
   // Inline forms
   const [resName, setResName] = useState("");
+  const [svcName, setSvcName] = useState("");
+  const [svcDur, setSvcDur] = useState("30");
+  const [svcPrice, setSvcPrice] = useState("");
   const [catTitle, setCatTitle] = useState("");
   const [catLocality, setCatLocality] = useState("");
   const [catCategory, setCatCategory] = useState("");
@@ -79,6 +82,26 @@ export default function DomainDashboard({ agent }) {
       setResName("");
       setPanel(null);
       toast(`${labels.resOne} added.`, "success");
+      await load();
+    } catch (err) {
+      toast(`Failed: ${err.message}`, "error");
+    }
+  };
+
+  const addService = async (e) => {
+    e.preventDefault();
+    try {
+      await apiFetch(`/api/agents/${agent.id}/services`, {
+        method: "POST",
+        body: JSON.stringify({
+          name: svcName,
+          duration_minutes: Number(svcDur) || 30,
+          price: Number(svcPrice) || 0,
+        }),
+      });
+      setSvcName(""); setSvcDur("30"); setSvcPrice("");
+      setPanel(null);
+      toast(`${labels.service} item added.`, "success");
       await load();
     } catch (err) {
       toast(`Failed: ${err.message}`, "error");
@@ -194,6 +217,11 @@ export default function DomainDashboard({ agent }) {
         <button type="button" onClick={() => setPanel(panel === "resource" ? null : "resource")} className="btn-secondary inline-flex items-center gap-1 text-xs">
           <Plus className="h-3.5 w-3.5" /> Add {labels.resOne}
         </button>
+        {!isSupport && (
+          <button type="button" onClick={() => setPanel(panel === "service" ? null : "service")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+            <Plus className="h-3.5 w-3.5" /> Add Service
+          </button>
+        )}
         {hasCatalog && (
           <button type="button" onClick={() => setPanel(panel === "catalog" ? null : "catalog")} className="btn-secondary inline-flex items-center gap-1 text-xs">
             <Plus className="h-3.5 w-3.5" /> Add {labels.catOne}
@@ -220,6 +248,7 @@ export default function DomainDashboard({ agent }) {
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold text-[#18222B]">
               {panel === "resource" && `Add new ${labels.resOne}`}
+              {panel === "service" && `Add new service`}
               {panel === "catalog" && `Add new ${labels.catOne}`}
               {panel === "slot" && "Add available slot"}
               {panel === "leave" && `Mark ${labels.resOne} leave`}
@@ -234,6 +263,14 @@ export default function DomainDashboard({ agent }) {
             <form onSubmit={addResource} className="flex flex-col gap-2 sm:flex-row">
               <input className="input-field flex-1" placeholder={`${labels.resOne} name`} value={resName} onChange={(e) => setResName(e.target.value)} required />
               <button type="submit" className="btn-primary text-xs">Save</button>
+            </form>
+          )}
+          {panel === "service" && (
+            <form onSubmit={addService} className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+              <input className="input-field sm:col-span-2" placeholder="Service name (e.g. Consultation)" value={svcName} onChange={(e) => setSvcName(e.target.value)} required />
+              <input type="number" className="input-field" placeholder="Minutes (30)" value={svcDur} onChange={(e) => setSvcDur(e.target.value)} />
+              <input type="number" className="input-field" placeholder="Price (₹)" value={svcPrice} onChange={(e) => setSvcPrice(e.target.value)} />
+              <button type="submit" className="btn-primary text-xs sm:col-span-4 sm:w-32">Save service</button>
             </form>
           )}
           {panel === "catalog" && (

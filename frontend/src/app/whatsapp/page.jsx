@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Check, Eye, EyeOff, ChevronDown, ChevronRight } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
+import ChannelNumbersPanel from "@/components/ChannelNumbersPanel";
 
 const TOOL_NAME = "send_whatsapp_appointment_update";
 
@@ -687,6 +688,14 @@ export default function WhatsAppPage() {
           )}
         </form>
       </div>
+
+      <section className="mt-6 rounded-lg border border-[#DCE3E8] bg-white p-5">
+        <h2 className="mb-1 text-sm font-semibold text-[#18222B]">WhatsApp Number Routing</h2>
+        <p className="mb-4 text-xs text-[#566573]">
+          Map your WhatsApp business number to this agent so incoming messages route to the right business.
+        </p>
+        <ChannelNumbersPanel agent={agent} />
+      </section>
     </div>
   );
 }

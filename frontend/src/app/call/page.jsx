@@ -253,7 +253,10 @@ export default function TestCallPage() {
     try {
       await client.startBotAndConnect({
         endpoint: apiUrl("/start"),
-        requestData: { transport: "livekit" },
+        requestData: {
+          transport: "livekit",
+          body: activeAgent?.id ? { agent_id: activeAgent.id } : {},
+        },
       });
       setConnected(true);
     } catch (e) {
