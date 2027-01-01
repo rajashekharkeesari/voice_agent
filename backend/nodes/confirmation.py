@@ -178,11 +178,17 @@ NAME_NOT_SAID = (
     "name and use exactly what they say."
 )
 # Words of a question about registering, in the languages the bot speaks.
-REGISTER_WORDS = ("register", "registration", "रजिस्टर", "पंजीकरण", "రిజిస్టర్", "నమోదు")
+REGISTER_WORDS = (
+    "register", "registration", "create one", "create a", "create your",
+    "new profile", "new contact", "new lead", "new client", "new patient",
+    "add you", "add your", "sign up", "set up",
+    "रजिस्टर", "पंजीकरण", "बनाऊं", "बना दूं",
+    "రిజిస్టర్", "నమోదు", "సృష్టించ",
+)
 REGISTER_NOT_AGREED = (
     "The caller has not agreed to register, so nothing was done. Tell them that no record was "
-    "found with this number and ask if they would like to register as a new patient. Call "
-    "register_patient only after they say yes."
+    "found with this number and ask if they would like to create a new profile. Call the "
+    "registration tool only after they say yes."
 )
 # Words of a question about the caller's age.
 AGE_WORDS = ("age", "old are you", "उम्र", "आयु", "వయస్సు", "వయసు")
