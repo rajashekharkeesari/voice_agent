@@ -7,8 +7,8 @@ import pytest
 from langchain_core.tools import StructuredTool
 
 from backend.agents.prompts import build_appointment_prompt, build_supervisor_prompt, split_prompt
-from backend.LLM import prompt_cache
-from backend.LLM.prompt_cache import PromptCache
+from backend.llm import prompt_cache
+from backend.llm.prompt_cache import PromptCache
 
 
 # ---------------------------------------------------------------------------

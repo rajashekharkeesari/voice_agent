@@ -85,7 +85,7 @@ def test_no_speaker_outside_a_turn():
 
 def test_filler_is_spoken_before_the_answer(monkeypatch):
     """VoiceGraph.astream yields the filler while the turn is still running."""
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def slow_turn(state, config):
         filler.say_for_tool("list_available_slots", state["language"])
@@ -112,7 +112,7 @@ def test_a_talked_over_turn_finishes_and_the_next_turn_waits_for_it(monkeypatch)
     """Live: the caller said their name, then their number while the bot was answering.
     The name's turn was cancelled before the history was saved, and the model never saw it.
     A booking made in such a turn would also be missing from the call state."""
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     events = []
 
@@ -145,7 +145,7 @@ def test_a_talked_over_turn_finishes_and_the_next_turn_waits_for_it(monkeypatch)
 
 def test_a_slow_answer_gets_a_short_line_first(monkeypatch):
     """Live: the model took 4-9 s before its first word, and the caller heard silence."""
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def slow_answer(state, config):
         await asyncio.sleep(0.3)
@@ -164,7 +164,7 @@ def test_a_slow_answer_gets_a_short_line_first(monkeypatch):
 
 
 def test_a_quick_answer_gets_no_short_line(monkeypatch):
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def quick_answer(state, config):
         return {"output": "Hello!"}
@@ -182,7 +182,7 @@ def test_a_quick_answer_gets_no_short_line(monkeypatch):
 
 
 def test_turn_without_tools_has_no_filler(monkeypatch):
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def quick_turn(state, config):
         return {"output": "Hello! How can I help you?"}
@@ -199,7 +199,7 @@ def test_turn_without_tools_has_no_filler(monkeypatch):
 def test_filler_is_spoken_at_once_when_the_pipeline_can_speak(monkeypatch):
     """In the voice bot the filler goes straight to text to speech (TTSSpeakFrame),
     not into the streamed text, where pipecat would hold it until the answer arrives."""
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def slow_turn(state, config):
         filler.say_for_tool("identify_patient", "en-IN")
@@ -227,7 +227,7 @@ def test_filler_is_spoken_at_once_when_the_pipeline_can_speak(monkeypatch):
 
 
 def graph_with(monkeypatch, turn):
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     monkeypatch.setattr(workflow.app, "ainvoke", turn)
     return workflow.VoiceGraph(get_language=lambda: "en-IN")
@@ -306,7 +306,7 @@ def test_a_yes_with_a_certain_tool_gets_its_line_at_once(said, last_bot_reply, c
 
 
 def test_the_early_line_is_said_before_the_model_and_the_tool_adds_none(monkeypatch):
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
 
     async def slow_booking_turn(state, config):
         await asyncio.sleep(0.5)  # the model takes its time before it calls the tool

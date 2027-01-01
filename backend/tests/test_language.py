@@ -105,7 +105,7 @@ def test_tracker_keeps_english_on_telugu_tagged_name():
 def test_graph_passes_the_latest_language_to_each_turn(monkeypatch):
     import backend.nodes.appointment_node as appointment_mod
     import backend.nodes.supervisor_node as supervisor_mod
-    from backend.Graph.workflow import VoiceGraph
+    from backend.graph.workflow import VoiceGraph
 
     languages_seen = []
 

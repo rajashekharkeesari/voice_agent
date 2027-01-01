@@ -1,4 +1,4 @@
-from backend.Repositories.doctor_repository import DoctorRepository
+from backend.repositories.doctor_repository import DoctorRepository
 
 
 class DoctorService:

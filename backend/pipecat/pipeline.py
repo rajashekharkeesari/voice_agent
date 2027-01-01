@@ -53,7 +53,7 @@ from pipecat.workers.runner import WorkerRunner
 from pipecat_gnani import GnaniTTSService
 
 from backend.db.connection import get_session, init_db
-from backend.Graph.workflow import VoiceGraph
+from backend.graph.workflow import VoiceGraph
 from backend.nodes.agent_runner import warm_up
 from backend.pipecat.call_control import CallLifecycleMonitor
 from backend.pipecat.greeting import (
@@ -88,6 +88,12 @@ async def _startup_warm_up():
 # The sessions hold every call's transcript (patient names, phone numbers). When the bot is on the
 # internet, set SESSIONS_API_KEY: then only a request with "Authorization: Bearer <key>" gets them.
 # Without it (local runs) they are open.
+from backend.api.campaigns import router as _campaigns_router
+from backend.api.sessions import router as _sessions_router
+
+runner_app.include_router(_sessions_router)
+runner_app.include_router(_campaigns_router)
+
 SESSIONS_API_KEY = os.getenv("SESSIONS_API_KEY", "")
 
 
@@ -252,64 +258,6 @@ def api_preview_voice(body: _VoicePreviewBody, authorization: str | None = Heade
         wf.setframerate(AUDIO_OUT_SAMPLE_RATE)
         wf.writeframes(pcm)
     return Response(content=buf.getvalue(), media_type="audio/wav")
-
-
-@runner_app.get("/api/sessions")
-def list_sessions(
-    response: Response,
-    limit: int = 50,
-    offset: int = 0,
-    paginated: bool = False,
-    agent_id: int | None = None,
-    authorization: str | None = Header(default=None),
-):
-    """The latest sessions owned by the signed-in user, newest first."""
-    user = current_user(authorization)
-    if agent_id is not None:
-        _owned_agent_or_404(user, agent_id)
-    safe_limit = max(1, min(limit, 200))
-    safe_offset = max(0, offset)
-    with get_session() as db:
-        svc = SessionLogService(db)
-        items = svc.list_sessions(limit=safe_limit, offset=safe_offset, owner_id=user["id"], agent_id=agent_id)
-        total = svc.count_sessions(owner_id=user["id"], agent_id=agent_id)
-    response.headers["X-Total-Count"] = str(total)
-    if paginated:
-        return {
-            "items": items,
-            "total": total,
-            "limit": safe_limit,
-            "offset": safe_offset,
-            "has_more": safe_offset + len(items) < total,
-        }
-    return items
-
-
-@runner_app.get("/api/sessions/slo")
-def sessions_slo(
-    limit: int = 10,
-    agent_id: int | None = None,
-    authorization: str | None = Header(default=None),
-):
-    """Per-turn-type (zero-LLM, LLM no-tool, LLM + tool) and per-model p50/p90/p95 SLOs."""
-    user = current_user(authorization)
-    if agent_id is not None:
-        _owned_agent_or_404(user, agent_id)
-    with get_session() as db:
-        return SessionLogService(db).get_slo_summary(
-            limit_sessions=limit, owner_id=user["id"], agent_id=agent_id
-        )
-
-
-@runner_app.get("/api/sessions/{session_id}")
-def session_details(session_id: int, authorization: str | None = Header(default=None)):
-    """One owned session with every response: conversation, tools, latency and cost."""
-    user = current_user(authorization)
-    with get_session() as db:
-        details = SessionLogService(db).get_session(session_id, owner_id=user["id"])
-    if details is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return details
 
 
 @runner_app.get("/webhooks/whatsapp")
@@ -669,183 +617,6 @@ def trigger_reminders(days_ahead: int = 1, authorization: str | None = Header(de
     from backend.services.reminders import send_upcoming_reminders
 
     return send_upcoming_reminders(days_ahead=days_ahead)
-
-
-# ---- Outbound Reminder Campaigns & Cron Jobs ----
-class _CampaignBody(_BaseModel):
-    agent_id: int
-    name: str
-    channel: str = "whatsapp"  # whatsapp | voice | both
-    days_ahead: int = 1
-    cron_time: str = "09:00"
-    enabled: bool = True
-    message_template: str = ""
-
-
-class _CampaignUpdateBody(_BaseModel):
-    name: str | None = None
-    channel: str | None = None
-    days_ahead: int | None = None
-    cron_time: str | None = None
-    enabled: bool | None = None
-    message_template: str | None = None
-
-
-def _campaign_dict(c) -> dict:
-    return {
-        "id": c.id,
-        "owner_id": c.owner_id,
-        "agent_id": c.agent_id,
-        "name": c.name,
-        "channel": c.channel,
-        "days_ahead": c.days_ahead,
-        "cron_time": c.cron_time,
-        "enabled": c.enabled,
-        "message_template": c.message_template or "",
-        "last_run_at": c.last_run_at or "",
-        "last_run_status": c.last_run_status or "",
-        "last_run_count": c.last_run_count or 0,
-        "created_at": c.created_at,
-    }
-
-
-@runner_app.get("/api/campaigns")
-def api_list_campaigns(authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    from backend.models.outbound_campaign import OutboundCampaign
-
-    with get_session() as db:
-        rows = (
-            db.query(OutboundCampaign)
-            .filter(OutboundCampaign.owner_id == user["id"])
-            .order_by(OutboundCampaign.id.desc())
-            .all()
-        )
-        return [_campaign_dict(r) for r in rows]
-
-
-@runner_app.post("/api/campaigns")
-def api_create_campaign(body: _CampaignBody, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    _owned_agent_or_404(user, body.agent_id)
-    from datetime import datetime, timezone
-    from backend.models.outbound_campaign import OutboundCampaign
-
-    ch = (body.channel or "whatsapp").strip().lower()
-    if ch not in ("whatsapp", "voice", "both"):
-        raise HTTPException(status_code=400, detail="channel must be whatsapp, voice, or both")
-    name = (body.name or "").strip()
-    if not name:
-        raise HTTPException(status_code=400, detail="name is required")
-    with get_session() as db:
-        row = OutboundCampaign(
-            owner_id=user["id"],
-            agent_id=body.agent_id,
-            name=name,
-            channel=ch,
-            days_ahead=max(0, min(30, int(body.days_ahead or 0))),
-            cron_time=(body.cron_time or "09:00").strip()[:5],
-            enabled=bool(body.enabled),
-            message_template=(body.message_template or "").strip(),
-            created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        )
-        db.add(row)
-        db.commit()
-        return _campaign_dict(row)
-
-
-@runner_app.put("/api/campaigns/{campaign_id}")
-def api_update_campaign(campaign_id: int, body: _CampaignUpdateBody, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    from backend.models.outbound_campaign import OutboundCampaign
-
-    with get_session() as db:
-        row = db.get(OutboundCampaign, campaign_id)
-        if row is None or row.owner_id != user["id"]:
-            raise HTTPException(status_code=404, detail="Campaign not found")
-        if body.name is not None and body.name.strip():
-            row.name = body.name.strip()
-        if body.channel is not None:
-            ch = body.channel.strip().lower()
-            if ch not in ("whatsapp", "voice", "both"):
-                raise HTTPException(status_code=400, detail="channel must be whatsapp, voice, or both")
-            row.channel = ch
-        if body.days_ahead is not None:
-            row.days_ahead = max(0, min(30, int(body.days_ahead)))
-        if body.cron_time is not None:
-            row.cron_time = body.cron_time.strip()[:5] or "09:00"
-        if body.enabled is not None:
-            row.enabled = bool(body.enabled)
-        if body.message_template is not None:
-            row.message_template = body.message_template.strip()
-        db.commit()
-        return _campaign_dict(row)
-
-
-@runner_app.delete("/api/campaigns/{campaign_id}")
-def api_delete_campaign(campaign_id: int, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    from backend.models.outbound_campaign import CampaignRunLog, OutboundCampaign
-
-    with get_session() as db:
-        row = db.get(OutboundCampaign, campaign_id)
-        if row is None or row.owner_id != user["id"]:
-            raise HTTPException(status_code=404, detail="Campaign not found")
-        db.query(CampaignRunLog).filter(CampaignRunLog.campaign_id == row.id).delete()
-        db.delete(row)
-        db.commit()
-    return {"deleted": True}
-
-
-@runner_app.post("/api/campaigns/{campaign_id}/run")
-def api_run_campaign_now(campaign_id: int, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    from backend.services.outbound_campaigns import run_campaign
-
-    res = run_campaign(campaign_id, owner_id=user["id"])
-    if res.get("error"):
-        raise HTTPException(status_code=404, detail=res["error"])
-    return res
-
-
-@runner_app.get("/api/campaigns/{campaign_id}/logs")
-def api_campaign_logs(campaign_id: int, authorization: str | None = Header(default=None)):
-    user = current_user(authorization)
-    from backend.models.outbound_campaign import CampaignRunLog, OutboundCampaign
-
-    with get_session() as db:
-        c = db.get(OutboundCampaign, campaign_id)
-        if c is None or c.owner_id != user["id"]:
-            raise HTTPException(status_code=404, detail="Campaign not found")
-        rows = (
-            db.query(CampaignRunLog)
-            .filter(CampaignRunLog.campaign_id == campaign_id, CampaignRunLog.owner_id == user["id"])
-            .order_by(CampaignRunLog.id.desc())
-            .limit(50)
-            .all()
-        )
-        return [
-            {
-                "id": r.id,
-                "booking_id": r.booking_id,
-                "channel": r.channel,
-                "recipient_phone": r.recipient_phone,
-                "recipient_name": r.recipient_name,
-                "status": r.status,
-                "detail": r.detail,
-                "created_at": r.created_at,
-            }
-            for r in rows
-        ]
-
-
-@runner_app.post("/api/campaigns/run-due")
-def api_run_due_campaigns(authorization: str | None = Header(default=None)):
-    """Cron webhook endpoint: executes all enabled campaigns due at the current IST hour."""
-    _check_sessions_key(authorization)
-    from backend.services.outbound_campaigns import run_due_campaigns
-
-    return run_due_campaigns()
 
 
 # ---- Per-clinic Integration Settings API (Inbound / Outbound / WhatsApp) ----

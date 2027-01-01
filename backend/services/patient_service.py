@@ -1,4 +1,4 @@
-from backend.Repositories.patient_repository import PatientRepository
+from backend.repositories.patient_repository import PatientRepository
 from backend.services.name_match import names_match
 from backend.services.phone_number import normalize_phone
 from backend.services.transliterate import name_in_english_letters

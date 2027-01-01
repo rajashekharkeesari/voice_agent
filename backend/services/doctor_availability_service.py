@@ -1,6 +1,6 @@
 ﻿from datetime import datetime
 
-from backend.Repositories.doctor_availability_repository import (
+from backend.repositories.doctor_availability_repository import (
     DoctorAvailabilityRepository,
 )
 

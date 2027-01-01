@@ -11,13 +11,13 @@ from sqlalchemy.orm import declarative_base, sessionmaker
 
 dotenv.load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
-DEFAULT_DATABASE_URL = "sqlite:///./voice_agent.db"
+DEFAULT_DATABASE_URL = "sqlite:///./data/voice_agent.db"
 
 
 def _database_url(url: str) -> str:
     """The URL SQLAlchemy needs, from what was typed or pasted into sql_connection.
 
-    - Hosts like Render and Neon give "postgres://..." or "postgresql://...". SQLAlchemy reads
+    - Hosted Postgres providers like Neon give "postgres://..." or "postgresql://...". SQLAlchemy reads
       those as psycopg2, which is not installed; the driver here is psycopg 3.
     - Neon's Connect panel shows the URL inside a command: psql 'postgresql://...'. Pasting that
       whole line, or the URL with quotes or spaces around it, gave "Could not parse SQLAlchemy

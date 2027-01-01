@@ -1,5 +1,5 @@
 from backend.db.connection import get_session
-from backend.Repositories.department_repository import DepartmentRepository
+from backend.repositories.department_repository import DepartmentRepository
 from backend.services.doctor_service import DoctorService
 
 

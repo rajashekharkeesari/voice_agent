@@ -51,8 +51,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from backend.LLM.prompt_cache import PromptCache
-from backend.LLM.rate_limit import RateLimitGuard
+from backend.llm.prompt_cache import PromptCache
+from backend.llm.rate_limit import RateLimitGuard
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
@@ -76,7 +76,7 @@ def _max_tokens() -> int:
 
 
 def _build_gemini(model: str, temperature: float, is_fallback: bool = False):
-    from backend.LLM.gemini_model import GeminiWithFirstTokenLimit
+    from backend.llm.gemini_model import GeminiWithFirstTokenLimit
 
     # Thinking makes replies slow, so keep it as low as possible for voice.
     # Gemini 3 models use thinking_level, Gemini 2 models use thinking_budget.

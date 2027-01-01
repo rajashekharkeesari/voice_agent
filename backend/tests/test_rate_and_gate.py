@@ -11,7 +11,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import StructuredTool
 from langgraph.prebuilt import create_react_agent
 
-from backend.LLM.rate_limit import RateLimitGuard, is_rate_limit_error, wait_seconds
+from backend.llm.rate_limit import RateLimitGuard, is_rate_limit_error, wait_seconds
 from backend.nodes.agent_runner import clean_reply
 from backend.nodes.auto_save import details_from_tool
 from backend.pipecat.speech_gate import SpeechGate

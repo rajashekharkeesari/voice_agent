@@ -236,7 +236,7 @@ def test_these_do_not(said):
 def test_the_record_travels_between_turns_in_the_graph_state(monkeypatch, call_db):
     import backend.nodes.appointment_node as appointment_mod
     import backend.nodes.supervisor_node as supervisor_mod
-    from backend.Graph.workflow import app, compiled_graph
+    from backend.graph.workflow import app, compiled_graph
 
     seen = []
 
@@ -279,7 +279,7 @@ def test_the_record_travels_between_turns_in_the_graph_state(monkeypatch, call_d
 
 
 def test_ending_a_call_with_no_turns_writes_nothing(call_db):
-    from backend.Graph.workflow import compiled_graph
+    from backend.graph.workflow import compiled_graph
 
     thread_id = "record-never-spoke-" + uuid.uuid4().hex[:6]
     asyncio.run(compiled_graph.save_record(thread_id))

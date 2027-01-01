@@ -1,5 +1,5 @@
 from backend.db.connection import get_session
-from backend.Repositories.hospital_repository import HospitalRepository
+from backend.repositories.hospital_repository import HospitalRepository
 
 
 def _hospital_dict(hospital):

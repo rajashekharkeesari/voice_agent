@@ -76,7 +76,7 @@ def test_player_reports_failure_so_the_bot_can_fall_back(monkeypatch, tmp_path):
 
 def test_model_sees_the_greeting_and_the_turn_runs_once(monkeypatch):
     import backend.nodes.supervisor_node as supervisor_mod
-    from backend.Graph.workflow import VoiceGraph
+    from backend.graph.workflow import VoiceGraph
 
     seen = []
 

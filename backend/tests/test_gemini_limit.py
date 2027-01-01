@@ -9,7 +9,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langchain_core.outputs import ChatGenerationChunk
 from langchain_google_genai import ChatGoogleGenerativeAI
 
-from backend.LLM.gemini_model import GeminiWithFirstTokenLimit
+from backend.llm.gemini_model import GeminiWithFirstTokenLimit
 
 
 def chunk(text):

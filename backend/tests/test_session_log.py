@@ -158,7 +158,7 @@ def test_sessions_api(db, monkeypatch):
 
 
 def test_graph_records_a_response_with_its_filler(db, monkeypatch):
-    import backend.Graph.workflow as workflow
+    import backend.graph.workflow as workflow
     from backend.nodes import filler
 
     async def slow_turn(state, config):

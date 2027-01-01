@@ -1,5 +1,5 @@
-from backend.Repositories.hospital_closure_repository import HospitalClosureRepository
-from backend.Repositories.hospital_hours_repository import HospitalHoursRepository
+from backend.repositories.hospital_closure_repository import HospitalClosureRepository
+from backend.repositories.hospital_hours_repository import HospitalHoursRepository
 
 
 class HospitalAvailabilityService:

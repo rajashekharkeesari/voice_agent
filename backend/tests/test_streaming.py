@@ -56,7 +56,7 @@ def test_a_reply_without_a_full_stop_is_still_spoken():
 
 def test_graph_yields_the_streamed_sentences_and_not_the_reply_again(monkeypatch):
     import backend.nodes.supervisor_node as supervisor_mod
-    from backend.Graph.workflow import VoiceGraph
+    from backend.graph.workflow import VoiceGraph
 
     async def fake_run_turn(prompt, state, thread_id="default", **kwargs):
         sink = token_sink.get()
@@ -83,7 +83,7 @@ def test_streamed_answers_of_the_openai_style_models_report_their_tokens(monkeyp
     """Evon streams without token counts unless asked, which left the cost panel at 0 for its answers."""
     monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:9/v1")
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
-    from backend.LLM import llm
+    from backend.llm import llm
 
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     for build in (llm._build_custom, llm._build_openai, llm._build_groq):
@@ -92,7 +92,7 @@ def test_streamed_answers_of_the_openai_style_models_report_their_tokens(monkeyp
 
 
 def test_groq_is_called_at_its_api_and_tried_once_when_there_is_a_fallback(monkeypatch):
-    from backend.LLM import llm
+    from backend.llm import llm
 
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "gemini")
@@ -108,7 +108,7 @@ def test_groq_is_called_at_its_api_and_tried_once_when_there_is_a_fallback(monke
 
 def test_gemini_as_the_fallback_never_gives_up_early(monkeypatch):
     """It is the last model: a 5 s cut-off would leave the turn without an answer."""
-    from backend.LLM import llm
+    from backend.llm import llm
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "gemini")
@@ -117,7 +117,7 @@ def test_gemini_as_the_fallback_never_gives_up_early(monkeypatch):
 
 
 def test_gemini_waits_only_a_short_time_when_there_is_a_fallback(monkeypatch):
-    from backend.LLM import llm
+    from backend.llm import llm
 
     monkeypatch.delenv("GEMINI_FIRST_TOKEN_SECONDS", raising=False)
     monkeypatch.setenv("LLM_FALLBACK_PROVIDER", "custom")

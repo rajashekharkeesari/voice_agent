@@ -30,13 +30,6 @@ function defaultTemplatesFor(bookingLabel = "booking") {
 
 const DEFAULT_TEMPLATES = defaultTemplatesFor("booking");
 
-const VARIABLES = [
-  "{{patient_name}}",
-  "{{doctor_name}}",
-  "{{hospital_name}}",
-  "{{appointment_date}}",
-];
-
 function storageKey(agentId) {
   return `carevoice-whatsapp-templates-${agentId || "default"}`;
 }

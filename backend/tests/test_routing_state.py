@@ -25,7 +25,7 @@ from backend.services.call_state_service import CallStateService
 
 async def compiled_state(thread_id):
     """The record of the call as the LangGraph checkpointer holds it (HospitalState)."""
-    from backend.Graph.workflow import app
+    from backend.graph.workflow import app
 
     snapshot = await app.aget_state({"configurable": {"thread_id": thread_id}})
     return snapshot.values
@@ -91,7 +91,7 @@ def call_state_db(monkeypatch):
 def test_graph_routes_follow_call_state(monkeypatch, call_state_db):
     import backend.nodes.appointment_node as appointment_mod
     import backend.nodes.supervisor_node as supervisor_mod
-    from backend.Graph.workflow import compiled_graph
+    from backend.graph.workflow import compiled_graph
 
     thread_id = "routing-" + uuid.uuid4().hex[:8]
 
