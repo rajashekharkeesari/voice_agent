@@ -165,12 +165,24 @@ class GenericBusinessService:
     def list_available_slots(self, resource_id: int, target_date) -> dict:
         res = self.db.get(Resource, resource_id)
         if res is None or res.owner_id != self.owner_id:
+            # Guard against the LLM passing a CatalogItem.id (e.g. a real estate listing)
+            # instead of the site-visit agent's Resource.id: safely fall back only to this
+            # exact tenant business's own first resource.
+            biz = self._business()
+            if biz is not None:
+                res = (
+                    self.db.query(Resource)
+                    .filter(Resource.owner_id == self.owner_id, Resource.business_id == biz.id)
+                    .order_by(Resource.id)
+                    .first()
+                )
+        if res is None or res.owner_id != self.owner_id:
             return {"success": False, "message": "Resource not found."}
         slots = (
             self.db.query(Slot)
             .filter(
                 Slot.owner_id == self.owner_id,
-                Slot.resource_id == resource_id,
+                Slot.resource_id == res.id,
                 Slot.date == target_date,
                 Slot.status == "available",
             )
@@ -179,6 +191,8 @@ class GenericBusinessService:
         )
         return {
             "success": True,
+            "resource_id": res.id,
+            "resource_name": res.name,
             "date": target_date.isoformat(),
             "slots": [
                 {
@@ -343,15 +357,32 @@ class GenericBusinessService:
         if locality:
             q = q.filter(CatalogItem.locality.ilike(f"%{locality.strip()}%"))
         if category:
-            q = q.filter(CatalogItem.category.ilike(f"%{category.strip()}%"))
+            cat_term = category.strip().lower()
+            if len(cat_term) > 3 and cat_term.endswith("s"):
+                cat_term = cat_term[:-1]
+            q = q.filter(CatalogItem.category.ilike(f"%{cat_term}%"))
         if max_price is not None:
             q = q.filter(CatalogItem.price <= float(max_price))
         rows = q.all()
         if query:
             needle = query.strip().lower()
-            rows = [r for r in rows if needle in f"{r.title} {r.locality} {r.category} {r.description}".lower()]
+            needle_stem = needle[:-1] if len(needle) > 3 and needle.endswith("s") else needle
+            rows = [
+                r for r in rows
+                if needle in f"{r.title} {r.locality} {r.category} {r.description}".lower()
+                or needle_stem in f"{r.title} {r.locality} {r.category} {r.description}".lower()
+            ]
         rows = rows[:3]
-        return {
+        biz = self._business()
+        visit_res = None
+        if biz is not None:
+            visit_res = (
+                self.db.query(Resource)
+                .filter(Resource.owner_id == self.owner_id, Resource.business_id == biz.id)
+                .order_by(Resource.id)
+                .first()
+            )
+        out: dict = {
             "success": True,
             "items": [
                 {
@@ -367,6 +398,10 @@ class GenericBusinessService:
                 for r in rows
             ],
         }
+        if visit_res is not None:
+            out["site_visit_resource_id"] = visit_res.id
+            out["site_visit_resource_name"] = visit_res.name
+        return out
 
     def create_callback(self, name: str, phone_number: str, reason: str = "", preferred_time: str = "") -> dict:
         row = CallbackRequest(
