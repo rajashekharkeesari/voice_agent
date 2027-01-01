@@ -344,8 +344,7 @@ export default function DashboardHomePage() {
     );
   }
 
-  const activePack = String(activeAgent?.domain_pack || activeAgent?.business_type || "hospital").toLowerCase();
-  if (activeAgent && !["hospital", "clinic", ""].includes(activePack)) {
+  if (activeAgent) {
     return <DomainDashboard agent={activeAgent} />;
   }
 

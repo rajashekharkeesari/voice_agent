@@ -7,6 +7,8 @@ import { apiFetch } from "@/lib/api";
 import { useToast } from "@/components/ToastProvider";
 
 const DOMAIN_LABELS = {
+  hospital: { resource: "Doctors", resOne: "Doctor", service: "Services", booking: "Appointments", catalog: "Catalog", catOne: "Item", subtitle: "Doctors, appointments, slots & knowledge" },
+  clinic: { resource: "Doctors", resOne: "Doctor", service: "Services", booking: "Appointments", catalog: "Catalog", catOne: "Item", subtitle: "Doctors, appointments, slots & knowledge" },
   salon: { resource: "Stylists", resOne: "Stylist", service: "Treatments", booking: "Bookings", catalog: "Products", catOne: "Product", subtitle: "Hair, skin & grooming schedule" },
   real_estate: { resource: "Agents", resOne: "Agent", service: "Viewings", booking: "Site Visits", catalog: "Property Listings", catOne: "Listing", subtitle: "Listings, site visits & buyer callbacks" },
   dental: { resource: "Dentists", resOne: "Dentist", service: "Treatments", booking: "Appointments", catalog: "Catalog", catOne: "Item", subtitle: "Dental chairs, treatments & bookings" },
@@ -187,15 +189,14 @@ export default function DomainDashboard({ agent }) {
         </div>
       </div>
 
-      {/* Quick actions bar */}
+      {/* Quick actions bar — available for every domain */}
       <div className="flex flex-wrap gap-2">
-        {hasCatalog ? (
+        <button type="button" onClick={() => setPanel(panel === "resource" ? null : "resource")} className="btn-secondary inline-flex items-center gap-1 text-xs">
+          <Plus className="h-3.5 w-3.5" /> Add {labels.resOne}
+        </button>
+        {hasCatalog && (
           <button type="button" onClick={() => setPanel(panel === "catalog" ? null : "catalog")} className="btn-secondary inline-flex items-center gap-1 text-xs">
             <Plus className="h-3.5 w-3.5" /> Add {labels.catOne}
-          </button>
-        ) : (
-          <button type="button" onClick={() => setPanel(panel === "resource" ? null : "resource")} className="btn-secondary inline-flex items-center gap-1 text-xs">
-            <Plus className="h-3.5 w-3.5" /> Add {labels.resOne}
           </button>
         )}
         {!isSupport && (
